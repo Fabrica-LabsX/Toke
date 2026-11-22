@@ -1,0 +1,64 @@
+# SPDX-FileCopyrightText: 2026 Diego Ale. C.
+# SPDX-License-Identifier: LicenseRef-FSL-1.1-ALv2
+# REUSE 3.3 Specification configuration file for TOKE (com.flabs.cobrate)
+
+version = 1
+
+# Gradle wrapper and build tooling
+[[annotations]]
+path = [
+    "gradlew",
+    "gradlew.bat",
+    "gradle/wrapper/gradle-wrapper.jar",
+    "gradle/wrapper/gradle-wrapper.properties",
+    "gradle/gradle-daemon-jvm.properties",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2015 the original author or authors"
+SPDX-License-Identifier = "Apache-2.0"
+
+# Typographic font assets (Plus Jakarta Sans)
+[[annotations]]
+path = "app/src/main/res/font/*.ttf"
+precedence = "closest"
+SPDX-FileCopyrightText = "2020 The Plus Jakarta Sans Project Authors (https://github.com/tokotype/PlusJakartaSans)"
+SPDX-License-Identifier = "OFL-1.1"
+
+# Third-party payment brand trademarks (outside TOKE license)
+[[annotations]]
+path = [
+    "app/src/main/res/drawable/ic_pago_bcp.webp",
+    "app/src/main/res/drawable/ic_pago_interbank.webp",
+    "app/src/main/res/drawable/ic_pago_plin.webp",
+    "app/src/main/res/drawable/ic_pago_yape.webp",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "Banco de Crédito del Perú, Interbank, Plin"
+SPDX-License-Identifier = "LicenseRef-Trademark-Third-Party"
+
+# UI icons, logo and launcher assets generated with AI (Google Stitch)
+[[annotations]]
+path = [
+    "app/src/main/res/drawable/ic_toke_logo.webp",
+    "app/src/main/res/drawable-nodpi/*.webp",
+    "app/src/main/res/mipmap-*/*.webp",
+    "app/src/main/ic_launcher-playstore.png",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Diego Ale. C."
+SPDX-License-Identifier = "LicenseRef-AI-Generated-Stitch"
+
+# Build configurations, baseline profiles and metadata
+[[annotations]]
+path = [
+    "app/src/main/baseline-prof.txt",
+    "app/src/main/keepRules/rules.keep",
+    "app/proguard-rules.pro",
+    "gradle/libs.versions.toml",
+    "gradle.properties",
+    ".gitignore",
+    "app/.gitignore",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Diego Ale. C."
+SPDX-License-Identifier = "LicenseRef-FSL-1.1-ALv2"

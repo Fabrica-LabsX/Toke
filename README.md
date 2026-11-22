@@ -56,9 +56,12 @@ TOKE es un proyecto de **código disponible** (*source-available*), **no** de c�
 
 Para consultar la información legal y términos aplicables:
 - **Términos de la licencia**: [LICENSE](LICENSE)
+- **Explicación clara de la licencia**: [LICENSING.md](LICENSING.md)
 - **Aviso oficial de autoría y derechos**: [NOTICE](NOTICE)
-- **Licencias de componentes y dependencias de terceros**: Directorio [`LICENSES/`](LICENSES/) y dentro de la aplicación en **Ajustes > Acerca de > Licencias de código abierto**.
+- **Política de marcas comerciales e identidad**: [TRADEMARKS.md](TRADEMARKS.md)
+- **Avisos y licencias de componentes de terceros**: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) y directorio [`LICENSES/`](LICENSES/) (también visible en la app en **Ajustes > Acerca de > Licencias**)
 - **Política de seguridad y reporte de vulnerabilidades**: [SECURITY.md](SECURITY.md)
+- **Guía de contribución al proyecto**: [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ### 5.2. Verificación de Autenticidad e Integridad del APK
 Para comprobar de manera independiente que el instalador APK descargado no ha sido alterado ni suplantado, puedes verificar su firma criptográfica antes de la instalación.
