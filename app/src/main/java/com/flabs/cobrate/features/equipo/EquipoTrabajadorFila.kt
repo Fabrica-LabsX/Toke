@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Diego Ale. C.
+// SPDX-License-Identifier: LicenseRef-FSL-1.1-ALv2
+
 package com.flabs.cobrate.features.equipo
 import com.flabs.cobrate.ui.theme.TokeRojo
 import com.flabs.cobrate.ui.theme.TokeAmbarTexto

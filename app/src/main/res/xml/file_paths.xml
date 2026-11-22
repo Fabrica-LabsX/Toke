@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-FileCopyrightText: 2026 Diego Ale. C.
+  SPDX-License-Identifier: LicenseRef-FSL-1.1-ALv2
+-->
 <paths>
     <!-- Imágenes de QR que se comparten con el cliente (se guardan solo en la caché de la app). -->
     <cache-path name="qr" path="qr/" />

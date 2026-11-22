@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Diego Ale. C.
+// SPDX-License-Identifier: LicenseRef-FSL-1.1-ALv2
+
 import com.android.build.api.dsl.ApplicationExtension
 import java.util.Properties
 

@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-FileCopyrightText: 2026 Diego Ale. C.
+  SPDX-License-Identifier: LicenseRef-FSL-1.1-ALv2
+-->
 <!-- SEG-3: lista blanca (Android 12 o más). Solo tema y aviso de voz; el resto de datos locales no sale del celular. -->
 <data-extraction-rules>
     <cloud-backup>

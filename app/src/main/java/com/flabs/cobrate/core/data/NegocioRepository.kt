@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Diego Ale. C.
+// SPDX-License-Identifier: LicenseRef-FSL-1.1-ALv2
+
 package com.flabs.cobrate.core.data
 
 import com.flabs.cobrate.core.model.Negocio

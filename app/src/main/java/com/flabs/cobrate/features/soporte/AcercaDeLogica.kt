@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Diego Ale. C.
+// SPDX-License-Identifier: LicenseRef-FSL-1.1-ALv2
+
 package com.flabs.cobrate.features.soporte
 
 /** Textos de "Acerca de y soporte" que se arman con datos: se pueden probar sin pantalla. */
