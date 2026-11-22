@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Diego Ale. C.
+# SPDX-License-Identifier: LicenseRef-FSL-1.1-ALv2
+
+blank_issues_enabled: false
+contact_links:
+  - name: Reportar una vulnerabilidad de seguridad
+    url: https://github.com/Fabrica-LabsX/Toke/blob/main/SECURITY.md
+    about: No abras un issue público. Sigue la política de seguridad.
+  - name: Reportar una suplantación de Toke
+    url: https://github.com/Fabrica-LabsX/Toke/blob/main/TRADEMARKS.md
+    about: Apps o sitios que usan el nombre o el logo de Toke sin ser oficiales.

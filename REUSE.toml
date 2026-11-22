@@ -58,6 +58,7 @@ path = [
     "gradle.properties",
     ".gitignore",
     "app/.gitignore",
+    ".github/**",
 ]
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 Diego Ale. C."

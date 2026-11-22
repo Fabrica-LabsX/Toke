@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: 2026 Diego Ale. C.
+# SPDX-License-Identifier: LicenseRef-FSL-1.1-ALv2
+
+name: Reportar un error
+description: Algo no funciona como debería en Toke.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        No incluyas contraseñas, códigos, datos bancarios ni capturas de cobros reales.
+  - type: input
+    id: version
+    attributes:
+      label: Versión de Toke
+      placeholder: "1.5.1"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Modelo de celular y versión de Android
+      placeholder: "Redmi Note 12, Android 14"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Qué pasó y cómo reproducirlo
+    validations:
+      required: true
