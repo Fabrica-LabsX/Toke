@@ -3,6 +3,9 @@
 
 package com.flabs.cobrate.features.soporte
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
@@ -35,12 +38,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.flabs.cobrate.R
 import com.flabs.cobrate.components.TokeIcons
+import com.flabs.cobrate.core.logic.FeedbackManager
 import com.flabs.cobrate.features.acceso.BotonAtras
 import com.flabs.cobrate.features.acceso.LogoToke
 import com.flabs.cobrate.ui.theme.PlusJakartaSans
@@ -52,13 +57,19 @@ private fun estilo(peso: FontWeight, tam: Int) = TextStyle(fontFamily = PlusJaka
 
 /** "Acerca de y soporte": versión de la app, ayuda por WhatsApp y documentos legales. Igual para dueño y trabajador. */
 @Composable
-fun AcercaDeScreen(onVolver: () -> Unit, onManual: () -> Unit = {}, onPreguntas: () -> Unit = {}) {
+fun AcercaDeScreen(
+    onVolver: () -> Unit,
+    onManual: () -> Unit = {},
+    onPreguntas: () -> Unit = {},
+    onLicencias: () -> Unit = {},
+) {
     val paleta = tokePaleta()
     val contexto = LocalContext.current
     val version = remember {
         val info = runCatching { contexto.packageManager.getPackageInfo(contexto.packageName, 0) }.getOrNull()
         AcercaDeLogica.textoVersion(info?.versionName, info?.longVersionCode)
     }
+    val infoHuella = remember { HuellaCertificadoUtil.obtenerInfoHuella(contexto) }
     val telefono = stringResource(R.string.plan_telefono_activacion)
     val urlTerminos = stringResource(R.string.url_terminos)
     val urlPrivacidad = stringResource(R.string.url_privacidad)
@@ -67,6 +78,12 @@ fun AcercaDeScreen(onVolver: () -> Unit, onManual: () -> Unit = {}, onPreguntas:
         runCatching {
             contexto.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
+    }
+
+    fun copiarHuella(huella: String) {
+        val clipboard = contexto.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        clipboard.setPrimaryClip(ClipData.newPlainText("Huella SHA-256", huella))
+        FeedbackManager.showSuccess("Huella copiada al portapapeles")
     }
 
     Column(
@@ -101,6 +118,53 @@ fun AcercaDeScreen(onVolver: () -> Unit, onManual: () -> Unit = {}, onPreguntas:
             Text(version, style = estilo(FontWeight.Medium, 14), color = paleta.textoSecundario, textAlign = TextAlign.Center)
         }
 
+        Seccion(paleta, "Autenticidad de la app") {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = infoHuella.detalle,
+                    style = estilo(FontWeight.SemiBold, 12),
+                    color = when (infoHuella.tipoFirma) {
+                        HuellaCertificadoUtil.TipoFirmaCertificado.OFICIAL_RELEASE -> paleta.verde
+                        HuellaCertificadoUtil.TipoFirmaCertificado.DEBUG_DESARROLLO -> paleta.ambar
+                        else -> paleta.rojo
+                    },
+                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = paleta.tileFondo,
+                    border = BorderStroke(1.dp, paleta.borde),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = infoHuella.huellaSha256,
+                        style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Normal),
+                        color = paleta.textoPrincipal,
+                        modifier = Modifier.padding(8.dp),
+                    )
+                }
+                Text(
+                    text = "Compara esta huella con la publicada en tokelabs.pages.dev/verificar para confirmar que esta copia es auténtica.",
+                    style = estilo(FontWeight.Medium, 11),
+                    color = paleta.textoSecundario,
+                )
+                Surface(
+                    onClick = { copiarHuella(infoHuella.huellaSha256) },
+                    shape = RoundedCornerShape(10.dp),
+                    color = paleta.tileFondo,
+                    border = BorderStroke(1.dp, paleta.borde),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 10.dp)) {
+                        Text(
+                            text = "Copiar huella SHA-256",
+                            style = estilo(FontWeight.Bold, 12),
+                            color = paleta.textoPrincipal,
+                        )
+                    }
+                }
+            }
+        }
+
         Seccion(paleta, "Ayuda") {
             Fila(paleta, TokeIcons.Recibo, "Manual", "Guías paso a paso con ejemplos", onManual)
             HorizontalDivider(modifier = Modifier.padding(start = 68.dp), color = paleta.borde)
@@ -116,6 +180,8 @@ fun AcercaDeScreen(onVolver: () -> Unit, onManual: () -> Unit = {}, onPreguntas:
             }
         }
         Seccion(paleta, "Información legal") {
+            Fila(paleta, TokeIcons.EscudoCandado, "Licencias y avisos legales", "Licencia TOKE, librerías y marcas", onLicencias)
+            HorizontalDivider(modifier = Modifier.padding(start = 68.dp), color = paleta.borde)
             Fila(paleta, TokeIcons.Recibo, "Términos y condiciones", null) { abrir(urlTerminos) }
             HorizontalDivider(modifier = Modifier.padding(start = 68.dp), color = paleta.borde)
             Fila(paleta, TokeIcons.EscudoCandado, "Política de privacidad", null) { abrir(urlPrivacidad) }

@@ -797,7 +797,12 @@ fun CobrateApp() {
                     onVolver = { navController.popBackStack() },
                     onManual = { navController.navigate(Routes.MANUAL) },
                     onPreguntas = { navController.navigate(Routes.PREGUNTAS) },
+                    onLicencias = { navController.navigate(Routes.LICENCIAS_LEGALES) },
                 )
+            }
+
+            composableToke(Routes.LICENCIAS_LEGALES) {
+                com.flabs.cobrate.features.soporte.LicenciasScreen(onVolver = { navController.popBackStack() })
             }
 
             composable(Routes.MI_CUENTA) {
@@ -1179,6 +1184,7 @@ object Routes {
     const val ESTADISTICAS_DUENO = "estadisticas_dueno"
     const val PLAN_FACTURACION_DUENO = "plan_facturacion_dueno"
     const val ACERCA_DE = "acerca_de"
+    const val LICENCIAS_LEGALES = "licencias_legales"
     const val MI_CUENTA = "mi_cuenta"
     const val MANUAL = "manual"
     const val PREGUNTAS = "preguntas_frecuentes"
