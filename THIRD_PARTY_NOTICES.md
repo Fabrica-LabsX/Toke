@@ -187,7 +187,7 @@ La siguiente tabla enumera de forma exhaustiva las **297 dependencias únicas** 
 | `com.google.firebase:firebase-installations-interop` | 17.3.0 | The Apache Software License, Version 2.0 | [http://www.apache.org/licenses/LICENSE-2.0.txt](http://www.apache.org/licenses/LICENSE-2.0.txt) |
 | `com.google.firebase:firebase-measurement-connector` | 19.0.0 | Android Software Development Kit License | [https://developer.android.com/studio/terms.html](https://developer.android.com/studio/terms.html) |
 | `com.google.firebase:firebase-messaging` | 25.1.3 | The Apache Software License, Version 2.0 | [http://www.apache.org/licenses/LICENSE-2.0.txt](http://www.apache.org/licenses/LICENSE-2.0.txt) |
-| `com.google.guava:listenablefuture` | 1.0 | Apache-2.0 (A CONFIRMAR) | [http://www.apache.org/licenses/LICENSE-2.0.txt](http://www.apache.org/licenses/LICENSE-2.0.txt) |
+| `com.google.guava:listenablefuture` | 1.0 | Apache-2.0 | [http://www.apache.org/licenses/LICENSE-2.0.txt](http://www.apache.org/licenses/LICENSE-2.0.txt) |
 | `com.russhwolf:multiplatform-settings` | 1.3.0 | The Apache Software License, Version 2.0 | [http://www.apache.org/licenses/LICENSE-2.0.txt](http://www.apache.org/licenses/LICENSE-2.0.txt) |
 | `com.russhwolf:multiplatform-settings-android` | 1.3.0 | The Apache Software License, Version 2.0 | [http://www.apache.org/licenses/LICENSE-2.0.txt](http://www.apache.org/licenses/LICENSE-2.0.txt) |
 | `com.russhwolf:multiplatform-settings-coroutines` | 1.3.0 | The Apache Software License, Version 2.0 | [http://www.apache.org/licenses/LICENSE-2.0.txt](http://www.apache.org/licenses/LICENSE-2.0.txt) |
@@ -310,7 +310,7 @@ La siguiente tabla enumera de forma exhaustiva las **297 dependencias únicas** 
 | `org.kotlincrypto.random:crypto-rand-jvm` | 0.6.0 | The Apache Software License, Version 2.0 | [https://www.apache.org/licenses/LICENSE-2.0.txt](https://www.apache.org/licenses/LICENSE-2.0.txt) |
 | `org.kotlincrypto:error` | 0.4.0 | The Apache Software License, Version 2.0 | [https://www.apache.org/licenses/LICENSE-2.0.txt](https://www.apache.org/licenses/LICENSE-2.0.txt) |
 | `org.kotlincrypto:error-jvm` | 0.4.0 | The Apache Software License, Version 2.0 | [https://www.apache.org/licenses/LICENSE-2.0.txt](https://www.apache.org/licenses/LICENSE-2.0.txt) |
-| `org.slf4j:slf4j-api` | 2.0.17 | MIT License (A CONFIRMAR) | [http://www.opensource.org/licenses/mit-license.php](http://www.opensource.org/licenses/mit-license.php) |
+| `org.slf4j:slf4j-api` | 2.0.17 | MIT License | [http://www.opensource.org/licenses/mit-license.php](http://www.opensource.org/licenses/mit-license.php) |
 
 ---
 

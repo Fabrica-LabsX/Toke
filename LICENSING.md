@@ -14,7 +14,7 @@ El código fuente propio de TOKE se distribuye bajo la **Functional Source Licen
 
 Es una licencia de **código disponible** (*source-available*): cualquier persona u organización puede leer, inspeccionar, compilar y auditar el código fuente libremente. **No se clasifica como "código abierto" (*open source*)** bajo la definición de la *Open Source Initiative* (OSI), debido a la cláusula de protección frente a usos comerciales competidores durante un período temporal establecido.
 
-Titular de los derechos de autor: **[TITULAR]** (2026).
+Titular de los derechos de autor: **Diego Ale. C.** (2026).
 
 ---
 

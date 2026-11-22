@@ -8,7 +8,7 @@ La licencia del código fuente ([`LICENSE`](LICENSE)) concede derechos de uso y 
 
 ## 1. Marcas y signos distintivos del titular
 
-Los siguientes activos de propiedad industrial pertenecen exclusivamente a **[TITULAR]** (Fábrica Labs):
+Los siguientes activos de propiedad industrial pertenecen exclusivamente a **Diego Ale. C.** (Fábrica Labs):
 
 - **TOKE** / **Toke** (nombre de la aplicación, producto y servicio).
 - **FLABS** y **Fábrica Labs** (denominación del equipo desarrollador).

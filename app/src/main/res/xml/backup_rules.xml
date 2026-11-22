@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-FileCopyrightText: 2026 Diego Ale. C.
+  SPDX-License-Identifier: LicenseRef-FSL-1.1-ALv2
+-->
 <!-- SEG-3: lista blanca. Solo se copian preferencias no sensibles; no se copian sesión, operaciones, negocios,
      métodos de cobro ni nada más. Con <include> todo lo demás queda excluido. Se aplica a Android 11 o menos. -->
 <full-backup-content>

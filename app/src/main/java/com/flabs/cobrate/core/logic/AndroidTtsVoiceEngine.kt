@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Diego Ale. C.
+// SPDX-License-Identifier: LicenseRef-FSL-1.1-ALv2
+
 package com.flabs.cobrate.core.logic
 
 import android.app.Application
@@ -58,4 +61,4 @@ class AndroidTtsVoiceEngine(application: Application) : AndroidViewModel(applica
         speaker.liberar()
         super.onCleared()
     }
-}
+}
