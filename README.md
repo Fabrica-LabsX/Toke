@@ -44,3 +44,54 @@ Si detectas un problema de seguridad o deseas más información técnica:
 - **Correo de seguridad**: [AeroCorpKT@protonmail.com](mailto:AeroCorpKT@protonmail.com)
 - **WhatsApp de soporte**: +51 998 360 217 (atención diaria de 2:00 p. m. a 8:00 p. m. PET)
 - **Portal de descargas y transparencia**: [https://tokelabs.pages.dev/verificar](https://tokelabs.pages.dev/verificar)
+
+---
+
+## 5. Licencia y Verificación de Integridad
+
+### 5.1. Licencia de código disponible
+El código fuente propio de TOKE se distribuye bajo la licencia **Functional Source License, Version 1.1, ALv2 Future License** ([FSL-1.1-ALv2](LICENSE)).
+
+TOKE es un proyecto de **código disponible** (*source-available*), **no** de código abierto (*open source* según los criterios de la *Open Source Initiative* - OSI), debido a la cláusula que restringe el uso comercial competidor durante los primeros dos (2) años contados desde la publicación de cada versión (tras lo cual cada versión convierte automáticamente a la licencia permisiva **Apache 2.0**).
+
+Para consultar la documentación legal completa y las condiciones aplicables:
+- [Explicación sencilla de la licencia](LICENSING.md) (`LICENSING.md`)
+- [Política de marcas comerciales e identidad](TRADEMARKS.md) (`TRADEMARKS.md`)
+- [Política de seguridad y reporte de vulnerabilidades](SECURITY.md) (`SECURITY.md`)
+- [Avisos y licencias de software de terceros](THIRD_PARTY_NOTICES.md) (`THIRD_PARTY_NOTICES.md` y directorio [`LICENSES/`](LICENSES/))
+- [Cronograma de versiones y conversión a Apache 2.0](docs/legal/VERSIONES_Y_CONVERSION.md) (`docs/legal/VERSIONES_Y_CONVERSION.md`)
+
+### 5.2. Verificación de Autenticidad e Integridad del APK
+Para comprobar de manera independiente que el instalador APK descargado no ha sido alterado ni suplantado, puedes verificar su firma criptográfica antes de la instalación.
+
+**Huella digital oficial del certificado (SHA-256):**
+```text
+34:A2:8F:90:A1:DB:EE:55:CB:8A:9F:68:D3:7A:55:A8:91:D8:8D:6D:46:E5:E6:92:87:E4:5A:2C:9B:AD:8B:55
+```
+*(Sujeto del certificado: `CN=TOKE, O=FLABS, C=PE`)*
+
+#### Métodos de comprobación:
+
+1. **Mediante `apksigner` (Android SDK Build-Tools):**
+   ```bash
+   apksigner verify --print-certs app-release.apk
+   ```
+   *Comprueba que en la salida aparezca la huella digital SHA-256 indicada arriba.*
+
+2. **Mediante `keytool` (Java Development Kit estándar):**
+   ```bash
+   keytool -printcert -jarfile app-release.apk
+   ```
+   *Comprueba el valor en la línea `SHA256:` bajo las huellas digitales del certificado.*
+
+3. **Verificación de hash del archivo APK (SHA-256):**
+   - En Linux o macOS:
+     ```bash
+     sha256sum app-release.apk
+     ```
+   - En Windows (PowerShell):
+     ```powershell
+     Get-FileHash app-release.apk -Algorithm SHA256
+     ```
+   *El valor resultante debe coincidir exactamente con el hash publicado en el portal oficial: [https://tokelabs.pages.dev/verificar](https://tokelabs.pages.dev/verificar).*
+

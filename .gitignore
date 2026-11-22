@@ -65,7 +65,8 @@ scratch/
 
 # Copias y documentos privados viven fuera del repositorio
 *.zip
-docs/
+docs/*
+!docs/legal/
 scripts/
 CLAUDE.md
 GEMINI.md
