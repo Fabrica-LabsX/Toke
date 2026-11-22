@@ -32,6 +32,7 @@ class VistaPreviaActivity : ComponentActivity() {
                     "login" -> LoginScreen(viewModel<AuthViewModel>(), modoInicialCrear = false)
                     "registro" -> LoginScreen(viewModel<AuthViewModel>(), modoInicialCrear = true)
                     "acerca" -> AcercaDeScreen(onVolver = { finish() })
+                    "licencias" -> com.flabs.cobrate.features.soporte.LicenciasScreen(onVolver = { finish() })
                     "manual" -> com.flabs.cobrate.features.soporte.ManualScreen(onVolver = { finish() })
                     "preguntas" -> com.flabs.cobrate.features.soporte.PreguntasFrecuentesScreen(onVolver = { finish() })
                     "codigo" -> com.flabs.cobrate.features.onboarding.IngresarCodigoScreen(onCodigoValido = {}, onVolver = { finish() })
