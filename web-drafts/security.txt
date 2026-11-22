@@ -1,0 +1,5 @@
+Contact: mailto:AeroCorpKT@protonmail.com
+Expires: 2027-05-31T23:59:59Z
+Preferred-Languages: es, en
+Canonical: https://tokelabs.pages.dev/.well-known/security.txt
+Policy: https://tokelabs.pages.dev/seguridad

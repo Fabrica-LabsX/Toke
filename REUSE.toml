@@ -59,6 +59,7 @@ path = [
     ".gitignore",
     "app/.gitignore",
     ".github/**",
+    "web-drafts/**",
 ]
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 Diego Ale. C."
