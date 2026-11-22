@@ -50,16 +50,15 @@ Si detectas un problema de seguridad o deseas más información técnica:
 ## 5. Licencia y Verificación de Integridad
 
 ### 5.1. Licencia de código disponible
-El código fuente propio de TOKE se distribuye bajo la licencia **Functional Source License, Version 1.1, ALv2 Future License** ([FSL-1.1-ALv2](LICENSE)).
+El código fuente propio de TOKE se distribuye bajo la licencia **Functional Source License, Version 1.1, ALv2 Future License** ([LICENSE](LICENSE)).
 
 TOKE es un proyecto de **código disponible** (*source-available*), **no** de código abierto (*open source* según los criterios de la *Open Source Initiative* - OSI), debido a la cláusula que restringe el uso comercial competidor durante los primeros dos (2) años contados desde la publicación de cada versión (tras lo cual cada versión convierte automáticamente a la licencia permisiva **Apache 2.0**).
 
-Para consultar la documentación legal completa y las condiciones aplicables:
-- [Explicación sencilla de la licencia](LICENSING.md) (`LICENSING.md`)
-- [Política de marcas comerciales e identidad](TRADEMARKS.md) (`TRADEMARKS.md`)
-- [Política de seguridad y reporte de vulnerabilidades](SECURITY.md) (`SECURITY.md`)
-- [Avisos y licencias de software de terceros](THIRD_PARTY_NOTICES.md) (`THIRD_PARTY_NOTICES.md` y directorio [`LICENSES/`](LICENSES/))
-- [Cronograma de versiones y conversión a Apache 2.0](docs/legal/VERSIONES_Y_CONVERSION.md) (`docs/legal/VERSIONES_Y_CONVERSION.md`)
+Para consultar la información legal y términos aplicables:
+- **Términos de la licencia**: [LICENSE](LICENSE)
+- **Aviso oficial de autoría y derechos**: [NOTICE](NOTICE)
+- **Licencias de componentes y dependencias de terceros**: Directorio [`LICENSES/`](LICENSES/) y dentro de la aplicación en **Ajustes > Acerca de > Licencias de código abierto**.
+- **Política de seguridad y reporte de vulnerabilidades**: [SECURITY.md](SECURITY.md)
 
 ### 5.2. Verificación de Autenticidad e Integridad del APK
 Para comprobar de manera independiente que el instalador APK descargado no ha sido alterado ni suplantado, puedes verificar su firma criptográfica antes de la instalación.
