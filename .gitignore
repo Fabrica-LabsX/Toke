@@ -72,6 +72,8 @@ GEMINI.md
 PROTOCOLO_RELEASES.md
 *.example
 entregables/
+PENDIENTES_TITULAR_TOKE.md
+PROMPT_ANTIGRAVITY.md
 
 # Archivos de base de datos y esquemas
 *.sql
