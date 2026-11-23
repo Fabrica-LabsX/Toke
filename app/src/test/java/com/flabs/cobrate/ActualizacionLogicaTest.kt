@@ -34,6 +34,19 @@ class ActualizacionLogicaTest {
     }
 
     @Test
+    fun version151EsObligatoriaBloqueadaBajoRelease156() {
+        val release156 = m(latest = 5, min = 5)
+        // Versión 1.5.1 (versionCode = 4)
+        val estadoV4 = ActualizacionLogica.decidir(4, release156, 0, 0)
+        assertTrue(estadoV4 is EstadoActualizacion.Obligatoria)
+        assertEquals(5, (estadoV4 as EstadoActualizacion.Obligatoria).manifiesto.latestVersionCode)
+
+        // Versión 1.5.6 (versionCode = 5)
+        val estadoV5 = ActualizacionLogica.decidir(5, release156, 0, 0)
+        assertEquals(EstadoActualizacion.AlDia, estadoV5)
+    }
+
+    @Test
     fun laComparacionEsNumericaNoDeTexto() {
         // Como texto "9" > "10"; como número 9 < 10 y 9 < min 10.
         assertTrue(ActualizacionLogica.decidir(9, m(12, 10), 0, 0) is EstadoActualizacion.Obligatoria)

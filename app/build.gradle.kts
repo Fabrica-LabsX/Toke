@@ -25,8 +25,8 @@ extensions.configure<ApplicationExtension> {
         applicationId = "com.flabs.cobrate"
         minSdk = 24
         targetSdk = 37
-        versionCode = 4
-        versionName = "1.5.1"
+        versionCode = 5
+        versionName = "1.5.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -61,6 +61,8 @@ extensions.configure<ApplicationExtension> {
                 storePassword = keystoreProps.getProperty("storePassword")
                 keyAlias = keystoreProps.getProperty("keyAlias")
                 keyPassword = keystoreProps.getProperty("keyPassword")
+                enableV1Signing = true
+                enableV2Signing = true
             }
         }
     }
