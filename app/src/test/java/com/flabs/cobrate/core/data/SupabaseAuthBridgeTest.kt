@@ -17,7 +17,7 @@ class SupabaseAuthBridgeTest {
     fun testRefreshTokenNotFoundIsNotNetworkError() {
         val rawErrorMessage = "io.github.jan.supabase.auth.exception.AuthRestException: refresh_token_not_found\n" +
                 "Invalid Refresh Token: Refresh Token Not Found: refresh_token_not_found\n" +
-                "URL: https://ianiulmdyzsqtrqpujkx.supabase.co/auth/v1/token?grant_type=refresh_token"
+                "URL: https://api.supabase.co/auth/v1/token?grant_type=refresh_token"
         val exception = Exception(rawErrorMessage)
 
         val esRed = AuthErrorUtils.esErrorDeRed(exception)
@@ -36,7 +36,7 @@ class SupabaseAuthBridgeTest {
 
     @Test
     fun testUnknownHostExceptionIsNetworkError() {
-        val exception = UnknownHostException("Unable to resolve host ianiulmdyzsqtrqpujkx.supabase.co")
+        val exception = UnknownHostException("Unable to resolve host api.supabase.co")
 
         val esRed = AuthErrorUtils.esErrorDeRed(exception)
 

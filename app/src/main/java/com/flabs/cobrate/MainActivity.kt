@@ -126,7 +126,6 @@ import com.flabs.cobrate.core.data.RelacionCuentaNegocioRepository
 import com.flabs.cobrate.core.logic.AccesoNegocio
 import com.flabs.cobrate.core.logic.FeedbackManager
 import com.flabs.cobrate.core.logic.LogSeguro
-import com.flabs.cobrate.core.logic.LoginRateLimiter
 import com.flabs.cobrate.core.logic.NetworkMonitor
 import com.flabs.cobrate.core.logic.RegistroDispositivos
 import com.flabs.cobrate.core.logic.RequisitosPermisos
@@ -209,8 +208,6 @@ class MainActivity : ComponentActivity() {
         com.flabs.cobrate.features.operaciones.AsignacionPreferencia.init(applicationContext)
         // Carga el estado operativo global (CAPA 57)
         EstadoOperativoStore.init(applicationContext)
-        // Rate Limiter para Auth
-        LoginRateLimiter.init(applicationContext)
 
         // Comprobación de versión en segundo plano; si ya se sabe que esta versión no es compatible, se bloquea de inmediato.
         com.flabs.cobrate.features.actualizacion.ActualizacionStore.iniciar(applicationContext)

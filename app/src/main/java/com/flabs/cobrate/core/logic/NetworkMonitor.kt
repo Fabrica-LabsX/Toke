@@ -35,10 +35,11 @@ object NetworkMonitor {
         fun evaluarRed() {
             val activeNetwork = cm.activeNetwork
             val caps = cm.getNetworkCapabilities(activeNetwork)
-            val tieneInternet = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-            val estaValidada = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+            val tieneCapacidadInternet = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            val tieneAccesoRed = (activeNetwork != null) && (caps != null) && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
+            val tieneInternet = tieneCapacidadInternet || tieneAccesoRed
 
-            if (tieneInternet && estaValidada) {
+            if ((activeNetwork != null) && tieneInternet) {
                 _disponible.value = true
                 _redActiva.value = activeNetwork
             } else {

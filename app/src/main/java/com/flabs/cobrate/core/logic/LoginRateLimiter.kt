@@ -4,92 +4,97 @@
 package com.flabs.cobrate.core.logic
 
 import android.content.Context
-import android.content.SharedPreferences
-import androidx.core.content.edit
+import com.flabs.cobrate.core.data.SupabaseClientProvider
+import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.rpc
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
- * Control de intentos fallidos de inicio de sesión (Rate Limiting).
- * Bloquea temporalmente las solicitudes de login por correo tras múltiples fallos consecutivos.
+ * Resultado del protocolo de rate limit devuelto por Supabase.
+ */
+@Serializable
+data class ResultadoRateLimit(
+    @SerialName("bloqueado") val bloqueado: Boolean = false,
+    @SerialName("intentos_fallidos") val intentosFallidos: Int = 0,
+    @SerialName("segundos_restantes") val segundosRestantes: Int = 0,
+    @SerialName("mensaje") val mensaje: String? = null,
+)
+
+/**
+ * Cliente de Rate Limiting para Autenticación.
+ * El protocolo de tiempo de espera y el control de intentos fallidos son gestionados
+ * íntegramente por Supabase para evitar evasiones locales (borrado de datos, reinstalación, etc.).
+ * La aplicación únicamente consulta el estado y despliega el visual al usuario.
  */
 object LoginRateLimiter {
 
-    private const val PREFS_NAME = "toke_login_rate_limiter_prefs"
-    private const val KEY_PREFIX_FALLOS = "fallos_"
-    private const val KEY_PREFIX_LOCK_UNTIL = "lock_until_"
-
-    private const val INTENTOS_LIBRES = 2
-    private const val BLOQUEO_3_INTENTOS_MS = 30_000L      // 30 segundos
-    private const val BLOQUEO_4_INTENTOS_MS = 60_000L      // 1 minuto
-    private const val BLOQUEO_MAXIMO_MS = 300_000L         // 5 minutos
-
-    private var prefs: SharedPreferences? = null
+    private const val TAG = "LoginRateLimiter"
 
     /**
-     * Inicializa el almacenamiento persistente de intentos con el contexto de la aplicación.
+     * Conservado por compatibilidad; ya no utiliza SharedPreferences locales.
      */
-    @Synchronized
+    @Suppress("UNUSED_PARAMETER")
     fun init(context: Context) {
-        if (prefs == null) {
-            prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        // No-op: El protocolo de rate limit se ejecuta exclusivamente en Supabase.
+    }
+
+    /**
+     * Consulta a Supabase si el correo especificado se encuentra bloqueado por demasiados intentos.
+     */
+    suspend fun verificarRateLimit(email: String): ResultadoRateLimit = withContext(Dispatchers.IO) {
+        val clave = normalizarEmail(email)
+        if (clave.isEmpty()) return@withContext ResultadoRateLimit()
+
+        try {
+            SupabaseClientProvider.supabase.postgrest.rpc(
+                function = "verificar_rate_limit_login",
+                parameters = buildJsonObject { put("p_email", clave) }
+            ).decodeAs<ResultadoRateLimit>()
+        } catch (e: Exception) {
+            LogSeguro.w(TAG, "No se pudo consultar el rate limit en Supabase", e)
+            ResultadoRateLimit()
         }
     }
 
     /**
-     * Devuelve el timestamp (ms) hasta el cual el correo especificado está bloqueado,
-     * o 0L si no está bloqueado.
+     * Registra un intento fallido en Supabase tras credenciales erróneas.
+     * Supabase incrementa el contador y aplica el tiempo de espera configurado.
      */
-    @Synchronized
-    fun getLockedUntil(email: String): Long {
+    suspend fun registrarFallo(email: String): ResultadoRateLimit = withContext(Dispatchers.IO) {
         val clave = normalizarEmail(email)
-        if (clave.isEmpty()) return 0L
+        if (clave.isEmpty()) return@withContext ResultadoRateLimit()
 
-        val lockUntil = prefs?.getLong("$KEY_PREFIX_LOCK_UNTIL$clave", 0L) ?: 0L
-        val now = System.currentTimeMillis()
-        return if (lockUntil > now) lockUntil else 0L
-    }
-
-    /**
-     * Registra un inicio de sesión exitoso, reiniciando los contadores y bloqueos del correo.
-     */
-    @Synchronized
-    fun registrarExito(email: String) {
-        val clave = normalizarEmail(email)
-        if (clave.isEmpty()) return
-
-        prefs?.edit {
-            remove("$KEY_PREFIX_FALLOS$clave")
-            remove("$KEY_PREFIX_LOCK_UNTIL$clave")
+        try {
+            SupabaseClientProvider.supabase.postgrest.rpc(
+                function = "registrar_fallo_login",
+                parameters = buildJsonObject { put("p_email", clave) }
+            ).decodeAs<ResultadoRateLimit>()
+        } catch (e: Exception) {
+            LogSeguro.w(TAG, "No se pudo registrar fallo de login en Supabase", e)
+            ResultadoRateLimit()
         }
     }
 
     /**
-     * Registra un intento fallido de inicio de sesión para el correo.
-     * Retorna el timestamp (ms) de bloqueo si superó el límite, o 0L si no está bloqueado.
+     * Notifica a Supabase de un inicio de sesión exitoso para reiniciar los contadores del usuario.
      */
-    @Synchronized
-    fun registrarFallo(email: String): Long {
+    suspend fun registrarExito(email: String) = withContext(Dispatchers.IO) {
         val clave = normalizarEmail(email)
-        if (clave.isEmpty()) return 0L
+        if (clave.isEmpty()) return@withContext
 
-        val p = prefs ?: return 0L
-        val fallosActuales = p.getInt("$KEY_PREFIX_FALLOS$clave", 0) + 1
-        val now = System.currentTimeMillis()
-
-        val duracionBloqueoMs = when {
-            fallosActuales <= INTENTOS_LIBRES -> 0L
-            fallosActuales == 3 -> BLOQUEO_3_INTENTOS_MS
-            fallosActuales == 4 -> BLOQUEO_4_INTENTOS_MS
-            else -> BLOQUEO_MAXIMO_MS
+        try {
+            SupabaseClientProvider.supabase.postgrest.rpc(
+                function = "registrar_exito_login",
+                parameters = buildJsonObject { put("p_email", clave) }
+            )
+        } catch (e: Exception) {
+            LogSeguro.w(TAG, "No se pudo registrar éxito de login en Supabase", e)
         }
-
-        val lockUntil = if (duracionBloqueoMs > 0L) now + duracionBloqueoMs else 0L
-
-        p.edit {
-            putInt("$KEY_PREFIX_FALLOS$clave", fallosActuales)
-            putLong("$KEY_PREFIX_LOCK_UNTIL$clave", lockUntil)
-        }
-
-        return lockUntil
     }
 
     private fun normalizarEmail(email: String): String {

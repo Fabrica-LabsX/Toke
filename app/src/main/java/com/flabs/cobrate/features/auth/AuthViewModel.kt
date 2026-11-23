@@ -25,27 +25,34 @@ class AuthViewModel : ViewModel() {
     /** Cuenta actualmente logueada (null si no hay sesión activa). */
     val sesionActual: StateFlow<Cuenta?> = CuentaStore.sesionActual
 
-    /** Inicia sesión de Dueño en Supabase con comprobación de rate limit. */
+    /** Inicia sesión de Dueño en Supabase con comprobación de rate limit gestionado por el servidor. */
     suspend fun iniciarSesion(email: String, password: String): Result<Unit> {
-        val lockUntil = LoginRateLimiter.getLockedUntil(email)
-        val now = System.currentTimeMillis()
-        if (lockUntil > now) {
-            val remSecs = (lockUntil - now) / 1000L + 1L
-            return Result.failure(Exception("Demasiados intentos fallidos. Intenta de nuevo en ${remSecs}s."))
+        val emailNorm = email.trim().lowercase()
+
+        // 1. Verificar en Supabase si el correo está bloqueado por demasiados intentos
+        val rateLimitPre = LoginRateLimiter.verificarRateLimit(emailNorm)
+        if (rateLimitPre.bloqueado) {
+            val msg = rateLimitPre.mensaje
+                ?: "Demasiados intentos fallidos. Intenta de nuevo en ${rateLimitPre.segundosRestantes}s."
+            return Result.failure(Exception(msg))
         }
 
-        val result = SupabaseAuthBridge.iniciarSesionDueño(email, password)
+        // 2. Intentar autenticación con Supabase Auth
+        val result = SupabaseAuthBridge.iniciarSesionDueño(emailNorm, password)
         if (result.isSuccess) {
-            LoginRateLimiter.registrarExito(email)
+            // Éxito: limpiar registro de intentos en Supabase
+            LoginRateLimiter.registrarExito(emailNorm)
             runCatching { com.flabs.cobrate.core.data.SesionUnicaStore.reclamarAlLogin() }
         } else {
             val ex = result.exceptionOrNull()
             val msg = ex?.message?.lowercase() ?: ""
             if (msg.contains("invalid") || msg.contains("credentials") || msg.contains("grant") || msg.contains("wrong")) {
-                val newLock = LoginRateLimiter.registrarFallo(email)
-                if (newLock > now) {
-                    val remSecs = (newLock - now) / 1000L + 1L
-                    return Result.failure(Exception("Credenciales incorrectas. Bloqueado temporalmente por ${remSecs}s."))
+                // Registrar fallo en Supabase para que el servidor aplique el bloqueo del protocolo
+                val rateLimitPost = LoginRateLimiter.registrarFallo(emailNorm)
+                if (rateLimitPost.bloqueado) {
+                    val errorMsg = rateLimitPost.mensaje
+                        ?: "Credenciales incorrectas. Bloqueado temporalmente por ${rateLimitPost.segundosRestantes}s."
+                    return Result.failure(Exception(errorMsg))
                 }
             }
         }

@@ -15,7 +15,7 @@ class ErrorMapperAmableTest {
 
     @Test
     fun sinInternetMuestraMensajeCortoConCodigoYNuncaElTextoDelServidor() {
-        val crudo = UnknownHostException("Unable to resolve host \"ianiulmdyzsqtrqpujkx.supabase.co\": No address associated with hostname")
+        val crudo = UnknownHostException("Unable to resolve host \"api.supabase.co\": No address associated with hostname")
         val texto = ErrorMapper.translate(crudo)
         assertEquals(ErrorMapper.MENSAJE_SIN_RED, texto)
         assertFalse(texto.contains("supabase", ignoreCase = true))

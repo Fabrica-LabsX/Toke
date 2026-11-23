@@ -30,14 +30,22 @@ extensions.configure<ApplicationExtension> {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // Propiedades de Supabase (solo locales, NO versionadas)
+        // Propiedades de Supabase (privadas en local.properties, ignoradas por Git)
         val supabaseProps = Properties()
         val supabasePropsFile = rootProject.file("local.properties")
         if (supabasePropsFile.exists()) {
-            supabaseProps.load(supabasePropsFile.inputStream())
+            supabasePropsFile.inputStream().use { supabaseProps.load(it) }
         }
-        val supabaseUrl = supabaseProps.getProperty("SUPABASE_URL") ?: ""
-        val supabaseAnonKey = supabaseProps.getProperty("SUPABASE_ANON_KEY") ?: ""
+        val supabaseUrl = supabaseProps.getProperty("SUPABASE_URL")?.takeIf { it.isNotBlank() }
+            ?: (project.findProperty("SUPABASE_URL") as? String)?.takeIf { it.isNotBlank() }
+            ?: System.getenv("SUPABASE_URL")?.takeIf { it.isNotBlank() }
+            ?: "https://your-project.supabase.co"
+
+        val supabaseAnonKey = supabaseProps.getProperty("SUPABASE_ANON_KEY")?.takeIf { it.isNotBlank() }
+            ?: (project.findProperty("SUPABASE_ANON_KEY") as? String)?.takeIf { it.isNotBlank() }
+            ?: System.getenv("SUPABASE_ANON_KEY")?.takeIf { it.isNotBlank() }
+            ?: "your-anon-key-here"
+
         buildConfigField("String", "SUPABASE_URL", "\"" + supabaseUrl + "\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"" + supabaseAnonKey + "\"")
     }
