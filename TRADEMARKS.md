@@ -1,5 +1,3 @@
-> **BORRADOR – requiere revisión legal**
-
 # Política de Marcas de TOKE
 
 La licencia del código fuente ([`LICENSE`](LICENSE)) concede derechos de uso y modificación sobre el software bajo los términos de la FSL-1.1-ALv2, pero **no concede derechos ni licencias sobre marcas comerciales, nombres comerciales, logotipos ni signos distintivos**.
@@ -43,6 +41,7 @@ Queda expresamente prohibido:
 Los únicos canales autorizados por el titular para obtener información y versiones oficiales son:
 - **Sitio web oficial**: [https://tokelabs.pages.dev](https://tokelabs.pages.dev)
 - **Portal de transparencia y verificación**: [https://tokelabs.pages.dev/verificar](https://tokelabs.pages.dev/verificar)
+- **Contrato de Licencia de Usuario Final (EULA)**: [https://tokelabs.pages.dev/eula](https://tokelabs.pages.dev/eula)
 - **Repositorio oficial de releases**: [Fabrica-LabsX/toke-releases](https://github.com/Fabrica-LabsX/toke-releases)
 - **Repositorio oficial de código fuente**: [Fabrica-LabsX/Toke](https://github.com/Fabrica-LabsX/Toke)
 - **Google Play Store**: *Actualmente no publicada.* Cualquier aplicación en Google Play que ostente la denominación o logotipo de TOKE sin anuncio previo en la web oficial es apócrifa.

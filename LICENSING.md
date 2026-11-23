@@ -1,5 +1,3 @@
-> **BORRADOR – requiere revisión legal**
-
 # Licencia de TOKE, explicada en términos sencillos
 
 > **Aviso informativo**: Este resumen tiene fines exclusivamente explicativos. El texto
@@ -14,7 +12,7 @@ El código fuente propio de TOKE se distribuye bajo la **Functional Source Licen
 
 Es una licencia de **código disponible** (*source-available*): cualquier persona u organización puede leer, inspeccionar, compilar y auditar el código fuente libremente. **No se clasifica como "código abierto" (*open source*)** bajo la definición de la *Open Source Initiative* (OSI), debido a la cláusula de protección frente a usos comerciales competidores durante un período temporal establecido.
 
-Titular de los derechos de autor: **Diego Ale. C.** (2026).
+Titular de los derechos de autor: **Diego Ale. C. / Fábrica Labs** (2026).
 
 ---
 
@@ -48,7 +46,7 @@ Cada versión del código fuente de TOKE pasa a estar disponible bajo la licenci
 - **Efecto de la conversión**: Transcurrido dicho plazo, esa versión específica queda liberada de la restricción de no competencia comercial y puede utilizarse bajo las libertades de Apache 2.0.
 - **Versiones más recientes**: Cada nueva versión mantiene su propia restricción de uso competidor durante sus primeros 2 años de vida.
 - **Marcas comerciales**: La conversión a Apache 2.0 aplica únicamente al código fuente y no confiere derechos sobre las marcas registradas, nombres comerciales o logotipos (ver [`TRADEMARKS.md`](TRADEMARKS.md)).
-- **Cronograma y fechas de conversión**: Consulta la tabla histórica en [`docs/legal/VERSIONES_Y_CONVERSION.md`](docs/legal/VERSIONES_Y_CONVERSION.md).
+- **Cronograma y fechas de conversión**: Cada versión convierte de manera independiente al cumplirse dos (2) años desde su fecha de publicación. Las fechas oficiales de publicación de cada versión pueden consultarse en los [Releases de GitHub](https://github.com/Fabrica-LabsX/Toke/releases).
 
 ---
 
@@ -56,7 +54,7 @@ Cada versión del código fuente de TOKE pasa a estar disponible bajo la licenci
 
 - **Software y bibliotecas de terceros**: Los componentes de terceros incluidos en la app continúan rigiéndose por sus respectivas licencias (Apache-2.0, MIT, OFL-1.1, etc.). Consulta [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) y el directorio [`LICENSES/`](LICENSES/).
 - **Marcas de terceros**: Los signos distintivos de entidades financieras y billeteras (Yape, Plin, BCP, Interbank, BBVA, etc.) pertenecen a sus titulares y no se licencian bajo este acuerdo.
-- **Distribución binaria oficial**: El archivo APK compilado y distribuido oficialmente se entrega conforme a sus correspondientes términos de servicio e instrucciones de integridad.
+- **Distribución binaria oficial y EULA**: El archivo APK compilado y los servicios operativos asociados se entregan y rigen bajo el **Contrato de Licencia de Usuario Final (EULA)** oficial ([https://tokelabs.pages.dev/eula](https://tokelabs.pages.dev/eula)) y los Términos del Servicio, y no bajo la FSL-1.1-ALv2 (la cual rige exclusivamente sobre el código fuente).
 
 ---
 

@@ -73,6 +73,7 @@ fun AcercaDeScreen(
     val telefono = stringResource(R.string.plan_telefono_activacion)
     val urlTerminos = stringResource(R.string.url_terminos)
     val urlPrivacidad = stringResource(R.string.url_privacidad)
+    val urlEula = stringResource(R.string.url_eula)
 
     fun abrir(url: String) {
         runCatching {
@@ -180,7 +181,9 @@ fun AcercaDeScreen(
             }
         }
         Seccion(paleta, "Información legal") {
-            Fila(paleta, TokeIcons.EscudoCandado, "Licencias y avisos legales", "Licencia TOKE, librerías y marcas", onLicencias)
+            Fila(paleta, TokeIcons.EscudoCandado, "Licencias y avisos legales", "Licencia TOKE (FSL-1.1-ALv2), librerías y marcas", onLicencias)
+            HorizontalDivider(modifier = Modifier.padding(start = 68.dp), color = paleta.borde)
+            Fila(paleta, TokeIcons.Recibo, "Acuerdo de licencia (EULA)", null) { abrir(urlEula) }
             HorizontalDivider(modifier = Modifier.padding(start = 68.dp), color = paleta.borde)
             Fila(paleta, TokeIcons.Recibo, "Términos y condiciones", null) { abrir(urlTerminos) }
             HorizontalDivider(modifier = Modifier.padding(start = 68.dp), color = paleta.borde)

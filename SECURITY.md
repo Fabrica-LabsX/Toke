@@ -1,5 +1,3 @@
-> **BORRADOR – requiere revisión legal**
-
 # Política de Seguridad y Divulgación Coordinada de TOKE
 
 En el proyecto TOKE (`com.flabs.cobrate`) otorgamos la más alta prioridad a la seguridad de la información y a la privacidad de los comercios y usuarios.

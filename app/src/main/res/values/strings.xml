@@ -89,6 +89,7 @@
     <!-- PENDIENTE: reemplazar por las páginas reales antes de publicar. -->
     <string name="url_terminos" translatable="false">https://tokelabs.pages.dev/terminos</string>
     <string name="url_privacidad" translatable="false">https://tokelabs.pages.dev/privacidad</string>
+    <string name="url_eula" translatable="false">https://tokelabs.pages.dev/eula</string>
     <string name="nombre_acerca_soporte">Acerca de y soporte</string>
     <string name="url_eliminar_cuenta" translatable="false">https://tokelabs.pages.dev/eliminar-cuenta</string>
     <string name="url_seguridad" translatable="false">https://tokelabs.pages.dev/seguridad</string>

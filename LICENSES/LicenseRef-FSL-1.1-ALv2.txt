@@ -6,7 +6,7 @@ FSL-1.1-ALv2
 
 ## Notice
 
-Copyright 2026 Diego Ale. C.
+Copyright 2026 Diego Ale. C. / Fábrica Labs
 
 ## Terms and Conditions
 

@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Diego Ale. C.
+# SPDX-FileCopyrightText: 2026 Diego Ale. C. / Fábrica Labs
 # SPDX-License-Identifier: LicenseRef-FSL-1.1-ALv2
 # REUSE 3.3 Specification configuration file for TOKE (com.flabs.cobrate)
 
@@ -45,7 +45,7 @@ path = [
     "app/src/main/ic_launcher-playstore.png",
 ]
 precedence = "closest"
-SPDX-FileCopyrightText = "2026 Diego Ale. C."
+SPDX-FileCopyrightText = "2026 Diego Ale. C. / Fábrica Labs"
 SPDX-License-Identifier = "LicenseRef-AI-Generated-Stitch"
 
 # Build configurations, baseline profiles and metadata
@@ -60,5 +60,5 @@ path = [
     "app/.gitignore",
 ]
 precedence = "closest"
-SPDX-FileCopyrightText = "2026 Diego Ale. C."
+SPDX-FileCopyrightText = "2026 Diego Ale. C. / Fábrica Labs"
 SPDX-License-Identifier = "LicenseRef-FSL-1.1-ALv2"

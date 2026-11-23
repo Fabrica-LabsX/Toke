@@ -124,6 +124,31 @@ fun LicenciasScreen(onVolver: () -> Unit) {
                     color = paleta.textoPrincipal,
                 )
                 Surface(
+                    onClick = { abrir(LicenciasContenido.TOKE_EULA_URL) },
+                    shape = RoundedCornerShape(12.dp),
+                    color = paleta.tileFondo,
+                    border = BorderStroke(1.dp, paleta.borde),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Leer EULA oficial",
+                            style = estilo(FontWeight.Bold, 13),
+                            color = paleta.textoPrincipal,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            painter = painterResource(id = TokeIcons.ChevronDerecha),
+                            contentDescription = null,
+                            tint = paleta.textoSecundario,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+                Surface(
                     onClick = { abrir(LicenciasContenido.TOKE_REPO_URL) },
                     shape = RoundedCornerShape(12.dp),
                     color = paleta.tileFondo,

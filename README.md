@@ -49,17 +49,21 @@ Si detectas un problema de seguridad o deseas más información técnica:
 
 ## 5. Licencia y Verificación de Integridad
 
-### 5.1. Licencia de código disponible
-El código fuente propio de TOKE se distribuye bajo la licencia **Functional Source License, Version 1.1, ALv2 Future License** ([LICENSE](LICENSE)).
+### 5.1. Licencia de código disponible y EULA
+El código fuente propio de TOKE se distribuye bajo la licencia **Functional Source License, Version 1.1, ALv2 Future License** ([LICENSE](LICENSE)). El titular de los derechos de autor es **Diego Ale. C. / Fábrica Labs** (2026).
 
 TOKE es un proyecto de **código disponible** (*source-available*), **no** de código abierto (*open source* según los criterios de la *Open Source Initiative* - OSI), debido a la cláusula que restringe el uso comercial competidor durante los primeros dos (2) años contados desde la publicación de cada versión (tras lo cual cada versión convierte automáticamente a la licencia permisiva **Apache 2.0**).
 
+El uso de la aplicación móvil compilada (binario APK) y los servicios operativos asociados por parte de los usuarios finales está regulado de forma complementaria por el **Contrato de Licencia de Usuario Final (EULA)** oficial: [https://tokelabs.pages.dev/eula](https://tokelabs.pages.dev/eula).
+
 Para consultar la información legal y términos aplicables:
-- **Términos de la licencia**: [LICENSE](LICENSE)
-- **Explicación clara de la licencia**: [LICENSING.md](LICENSING.md)
+- **Términos de la licencia de código fuente**: [LICENSE](LICENSE)
+- **Explicación clara de la licencia FSL**: [LICENSING.md](LICENSING.md)
+- **Contrato de Licencia de Usuario Final (EULA)**: [https://tokelabs.pages.dev/eula](https://tokelabs.pages.dev/eula)
 - **Aviso oficial de autoría y derechos**: [NOTICE](NOTICE)
 - **Política de marcas comerciales e identidad**: [TRADEMARKS.md](TRADEMARKS.md)
 - **Avisos y licencias de componentes de terceros**: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) y directorio [`LICENSES/`](LICENSES/) (también visible en la app en **Ajustes > Acerca de > Licencias**)
+- **Especificación de licencias REUSE**: [REUSE.toml](REUSE.toml)
 - **Política de seguridad y reporte de vulnerabilidades**: [SECURITY.md](SECURITY.md)
 - **Guía de contribución al proyecto**: [CONTRIBUTING.md](CONTRIBUTING.md)
 

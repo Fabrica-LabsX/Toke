@@ -21,12 +21,14 @@ object LicenciasContenido {
     const val TOKE_SPDX = "LicenseRef-FSL-1.1-ALv2"
     const val TOKE_REPO_URL = "https://github.com/Fabrica-LabsX/Toke"
     const val TOKE_VERIFICAR_URL = "https://tokelabs.pages.dev/verificar"
+    const val TOKE_EULA_URL = "https://tokelabs.pages.dev/eula"
 
     const val TOKE_RESUMEN =
         "El código fuente de TOKE está disponible públicamente bajo los términos de la Functional Source License, Version 1.1 (FSL-1.1-ALv2).\n\n" +
         "• Uso permitido: Puede usar, estudiar, auditar y modificar este software para fines personales, educativos o empresariales internos, siempre que no se utilice para competir con TOKE.\n\n" +
         "• Restricción de competencia: No está permitido distribuir o comercializar este software (ni una versión derivada) como un producto o servicio que compita comercialmente con TOKE.\n\n" +
-        "• Conversión a código abierto: Exactamente a los dos (2) años de la fecha de publicación de cada versión, dicha versión pasa de manera automática a estar disponible bajo la licencia Apache License, Version 2.0 (Open Source permisiva)."
+        "• Conversión a código abierto: Exactamente a los dos (2) años de la fecha de publicación de cada versión, dicha versión pasa de manera automática a estar disponible bajo la licencia Apache License, Version 2.0 (Open Source permisiva).\n\n" +
+        "• Acuerdo de Licencia de Usuario Final (EULA): El uso de la aplicación móvil distribuida se rige por el EULA oficial disponible en https://tokelabs.pages.dev/eula."
 
     const val DESLINDE_BANCARIO =
         "Yape (Banco de Crédito del Perú), Plin, BCP e Interbank son marcas comerciales registradas y propiedad exclusiva de sus respectivos titulares.\n\n" +

@@ -1,5 +1,3 @@
-> **BORRADOR – requiere revisión legal**
-
 # Avisos de Software y Componentes de Terceros (*Third-Party Notices*)
 
 Este documento detalla las licencias y avisos de atribución correspondientes a los componentes de software de terceros incluidos en la distribución binaria de **TOKE** (`com.flabs.cobrate`).

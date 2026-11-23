@@ -1,5 +1,3 @@
-> **BORRADOR – requiere revisión legal**
-
 # Guía de Colaboración de TOKE
 
 Agradecemos sinceramente el interés de la comunidad técnica y de usuarios en colaborar y mejorar la estabilidad y seguridad de **TOKE** (`com.flabs.cobrate`).

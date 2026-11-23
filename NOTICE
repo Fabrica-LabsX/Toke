@@ -1,11 +1,13 @@
-BORRADOR – requiere revisión legal
-
 TOKE (com.flabs.cobrate)
-Copyright 2026 Diego Ale. C.
+Copyright 2026 Diego Ale. C. / Fábrica Labs
 
 El código fuente propio de TOKE se ofrece bajo la Functional Source License,
 Version 1.1, ALv2 Future License (FSL-1.1-ALv2). Ver el archivo LICENSE.
 Explicación en lenguaje accesible: LICENSING.md.
+
+La distribución del instalador binario compilado (APK) y el uso de la aplicación
+móvil por parte del usuario final están regulados por el Contrato de Licencia de
+Usuario Final (EULA) oficial: https://tokelabs.pages.dev/eula
 
 Este producto incluye software y componentes de terceros que se distribuyen
 bajo sus respectivas licencias. Ver THIRD_PARTY_NOTICES.md y el directorio
