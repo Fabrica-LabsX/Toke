@@ -54,7 +54,7 @@ fun BadgeSincronizacion(
                 } else {
                     "Servicio con problemas. Ver permisos"
                 },
-                tint = Color.White,
+                tint = if (operativo) Color.Black else Color.White,
                 modifier = Modifier.size(20.dp),
             )
         }

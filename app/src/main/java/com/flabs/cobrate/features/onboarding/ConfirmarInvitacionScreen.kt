@@ -121,15 +121,24 @@ fun ConfirmarInvitacionScreen(
             val dueno = remember(preview) {
                 AccesoLogica.nombreDueno(preview?.duenoNombreVisible, preview?.duenoUsername)
             }
-            TarjetaNegocio(paleta, negocio, stringResource(R.string.encontrado_te_invito, dueno))
-            AvisoAcceso(
-                paleta = paleta,
-                titulo = stringResource(R.string.encontrado_verificacion_importante),
-                texto = stringResource(R.string.encontrado_verificacion_texto),
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                TarjetaNegocio(paleta, negocio, stringResource(R.string.encontrado_te_invito, dueno))
+                Spacer(modifier = Modifier.height(14.dp))
+                AvisoAcceso(
+                    paleta = paleta,
+                    titulo = stringResource(R.string.encontrado_verificacion_importante),
+                    texto = stringResource(R.string.encontrado_verificacion_texto),
+                )
+            }
+        } else {
+            Spacer(modifier = Modifier.weight(1f))
         }
-
-        Spacer(modifier = Modifier.weight(1f))
         BotonAcceso(
             paleta = paleta,
             texto = stringResource(R.string.encontrado_aceptar),
@@ -193,29 +202,29 @@ fun ConfirmarInvitacionScreen(
 @Composable
 private fun TarjetaNegocio(paleta: TokePaleta, negocio: String, invito: String) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         color = paleta.tarjeta,
         border = BorderStroke(1.dp, paleta.borde),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 26.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Surface(shape = RoundedCornerShape(16.dp), color = paleta.tileFondo, modifier = Modifier.size(62.dp)) {
+            Surface(shape = RoundedCornerShape(18.dp), color = paleta.tileFondo, modifier = Modifier.size(72.dp)) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         painter = painterResource(id = TokeIcons.Tienda),
                         contentDescription = null,
                         tint = paleta.textoPrincipal,
-                        modifier = Modifier.size(30.dp),
+                        modifier = Modifier.size(36.dp),
                     )
                 }
             }
             Text(
                 text = negocio,
-                style = TextStyle(fontFamily = PlusJakartaSans, fontWeight = FontWeight.ExtraBold, fontSize = 23.sp),
+                style = TextStyle(fontFamily = PlusJakartaSans, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp),
                 color = paleta.textoPrincipal,
                 textAlign = TextAlign.Center,
             )
@@ -226,9 +235,9 @@ private fun TarjetaNegocio(paleta: TokePaleta, negocio: String, invito: String) 
             ) {
                 Text(
                     text = invito,
-                    style = TextStyle(fontFamily = PlusJakartaSans, fontWeight = FontWeight.Bold, fontSize = 13.sp),
+                    style = TextStyle(fontFamily = PlusJakartaSans, fontWeight = FontWeight.Bold, fontSize = 13.5.sp),
                     color = paleta.textoSecundario,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                 )
             }
         }

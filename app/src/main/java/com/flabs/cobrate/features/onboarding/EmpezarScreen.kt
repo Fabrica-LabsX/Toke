@@ -100,26 +100,28 @@ fun EmpezarScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(2.dp))
 
-        // Opción 1: Modo Dueño (Expandida)
+        // Opción 1: Modo Dueño (Expandida ocupando su proporción)
         TarjetaOpcionAcceso(
             paleta = paleta,
             icono = TokeIcons.Tienda,
             etiqueta = stringResource(R.string.empezar_modo_dueno),
             titulo = stringResource(R.string.empezar_soy_dueno),
             texto = stringResource(R.string.empezar_texto_dueno),
+            modifier = Modifier.weight(0.9f),
         ) {
+            Spacer(modifier = Modifier.weight(1f))
             BotonAcceso(
                 paleta = paleta,
                 texto = stringResource(R.string.empezar_crear_negocio),
                 principal = true,
-                altura = 46.dp,
+                altura = 48.dp,
                 onClick = onCrearNegocio,
             )
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         // Opción 2: Modo Equipo (Expandida con campo y botón propios)
         TarjetaOpcionAcceso(
@@ -128,6 +130,7 @@ fun EmpezarScreen(
             etiqueta = stringResource(R.string.empezar_modo_equipo),
             titulo = stringResource(R.string.empezar_tengo_codigo),
             texto = stringResource(R.string.empezar_texto_equipo),
+            modifier = Modifier.weight(1.15f),
         ) {
             // Cuadro de código expandido
             Surface(
@@ -191,12 +194,14 @@ fun EmpezarScreen(
                 }
             }
 
+            Spacer(modifier = Modifier.weight(1f))
+
             // Botón de Unirme a pantalla completa
             BotonAcceso(
                 paleta = paleta,
                 texto = stringResource(R.string.empezar_unirme),
                 principal = codigoInput.isNotBlank(),
-                altura = 46.dp,
+                altura = 48.dp,
                 onClick = {
                     focusManager.clearFocus()
                     if (codigoInput.isNotBlank()) {
@@ -218,8 +223,7 @@ fun EmpezarScreen(
             )
         }
 
-        // Espaciador flexible para equilibrar altura según proporción de pantalla
-        Spacer(modifier = Modifier.weight(1f))
+        Spacer(modifier = Modifier.height(6.dp))
 
         // Pie de pantalla: Botón de Cerrar Sesión y Nota legal/informativa
         if (onCerrarSesion != null) {

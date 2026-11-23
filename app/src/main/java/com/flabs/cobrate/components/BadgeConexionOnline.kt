@@ -38,7 +38,7 @@ fun BadgeConexionOnline(modifier: Modifier = Modifier) {
             Icon(
                 painter = painterResource(id = TokeIcons.WifiActivo),
                 contentDescription = "Conectado a internet",
-                tint = Color.Unspecified,
+                tint = Color.Black,
                 modifier = Modifier.size(20.dp),
             )
         }

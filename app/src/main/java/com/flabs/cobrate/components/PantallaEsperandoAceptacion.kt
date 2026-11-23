@@ -95,9 +95,9 @@ fun PantallaEsperandoAceptacion(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .padding(horizontal = 20.dp, vertical = 22.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         // Ícono prominente con reloj y badge sólido
                         Column(
@@ -233,7 +233,7 @@ fun PantallaEsperandoAceptacion(
                                     onClick = onCrearNegocio,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(42.dp),
+                                        .height(TokeMedidas.BotonAltura),
                                     shape = RoundedCornerShape(14.dp),
                                     color = paleta.verde,
                                     shadowElevation = 0.dp
@@ -265,7 +265,7 @@ fun PantallaEsperandoAceptacion(
                                 onClick = { mostrarConfirmarCancelar = true },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(42.dp),
+                                    .height(TokeMedidas.BotonAltura),
                                 shape = RoundedCornerShape(14.dp),
                                 color = cardBg,
                                 border = BorderStroke(1.dp, cardBorder)
