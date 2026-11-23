@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import com.flabs.cobrate.R
 import com.flabs.cobrate.components.TokeIcons
 import com.flabs.cobrate.features.acceso.BotonAcceso
+import com.flabs.cobrate.features.acceso.BotonAtras
 import com.flabs.cobrate.features.planes.ActivarProDialogo
 import com.flabs.cobrate.features.planes.Plan
 import com.flabs.cobrate.features.planes.PlanComparacion
@@ -58,7 +59,9 @@ private fun estilo(peso: FontWeight, tam: Int) =
 
 /** "Mi plan": tu plan de hoy, cuánto llevas usado y qué cambia con Pro. */
 @Composable
-fun BillingPlanScreen() {
+fun BillingPlanScreen(
+    onVolver: (() -> Unit)? = null,
+) {
     val paleta = tokePaleta()
     val estado by PlanStore.estado.collectAsState()
     var verActivacion by remember { mutableStateOf(false) }
@@ -74,11 +77,17 @@ fun BillingPlanScreen() {
             .padding(horizontal = TokeMedidas.MargenLateral, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(TokeMedidas.EntreGrupos),
     ) {
-        Text(
-            text = stringResource(R.string.nombre_mi_plan),
-            style = estilo(FontWeight.ExtraBold, 26),
-            color = paleta.textoPrincipal,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onVolver != null) {
+                BotonAtras(paleta, onVolver)
+                Spacer(modifier = Modifier.width(10.dp))
+            }
+            Text(
+                text = stringResource(R.string.nombre_mi_plan),
+                style = estilo(FontWeight.ExtraBold, 26),
+                color = paleta.textoPrincipal,
+            )
+        }
 
         TarjetaPlanActual(paleta, esPro, estado?.proHasta, estado?.usadas ?: 0, estado?.limite)
 

@@ -3,7 +3,9 @@
 
 package com.flabs.cobrate.ui.theme
 
+import androidx.compose.ui.unit.dp
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -20,5 +22,12 @@ class MedidasBotonesTest {
             .flatMap { f -> f.readLines().withIndex().filter { prohibidas.containsMatchIn(it.value) }.map { "${f.name}:${it.index + 1}" } }
             .toList()
         assertTrue("Alturas fuera de TokeMedidas: $sueltas", sueltas.isEmpty())
+    }
+
+    @Test
+    fun badgeTokensEstanFormalizados() {
+        assertEquals(36.dp, TokeMedidas.BadgeTamano)
+        assertEquals(10.dp, TokeMedidas.BadgeRadio)
+        assertEquals(20.dp, TokeMedidas.BadgeIcono)
     }
 }

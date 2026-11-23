@@ -63,7 +63,7 @@ fun IngresarCodigoScreen(
     val scope = rememberCoroutineScope()
     val paleta = tokePaleta()
 
-    AccesoFondo(paleta = paleta, esDesplazable = false) {
+    AccesoFondo(paleta = paleta, esDesplazable = true) {
         BotonAtras(paleta, onVolver)
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -78,8 +78,7 @@ fun IngresarCodigoScreen(
                 centrado = true,
             )
         }
-        // El cuadro del código va abajo, al alcance del pulgar en 9:16 sin scroll
-        Spacer(modifier = Modifier.weight(1f))
+        Spacer(modifier = Modifier.height(32.dp))
         CampoCodigoGrande(
             paleta = paleta,
             etiqueta = stringResource(R.string.label_codigo_invitacion),
@@ -91,7 +90,6 @@ fun IngresarCodigoScreen(
             paleta = paleta,
             texto = stringResource(R.string.empezar_unirme),
             principal = codigo.isNotBlank(),
-            altura = 44.dp,
         ) {
             if (codigo.isNotBlank()) {
                 scope.launch { validarCodigoInvitacion(codigo.trim())?.let(onCodigoValido) }

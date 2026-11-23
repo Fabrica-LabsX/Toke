@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-FSL-1.1-ALv2
 
 package com.flabs.cobrate.components
+import com.flabs.cobrate.ui.theme.TokeMedidas
 import com.flabs.cobrate.ui.theme.tokePaleta
 
 import androidx.compose.foundation.BorderStroke
@@ -29,8 +30,8 @@ import androidx.compose.ui.unit.dp
 fun BadgeConexionOnline(modifier: Modifier = Modifier) {
     val paleta = tokePaleta()
     Surface(
-        modifier = modifier.size(36.dp),
-        shape = RoundedCornerShape(10.dp),
+        modifier = modifier.size(TokeMedidas.BadgeTamano),
+        shape = RoundedCornerShape(TokeMedidas.BadgeRadio),
         color = paleta.verdeVivo,
         border = BorderStroke(1.dp, paleta.verdeVivoBorde),
     ) {
@@ -39,7 +40,7 @@ fun BadgeConexionOnline(modifier: Modifier = Modifier) {
                 painter = painterResource(id = TokeIcons.WifiActivo),
                 contentDescription = "Conectado a internet",
                 tint = Color.Black,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(TokeMedidas.BadgeIcono),
             )
         }
     }

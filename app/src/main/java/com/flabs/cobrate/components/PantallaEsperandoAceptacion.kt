@@ -64,28 +64,26 @@ fun PantallaEsperandoAceptacion(
     val titleColor = paleta.textoPrincipal
     val bodyTextColor = paleta.textoSecundario
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(bgScreen)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(14.dp),
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = maxHeight)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = TokeMedidas.MargenLateral, vertical = 16.dp),
             verticalArrangement = Arrangement.SpaceBetween,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                // ---- Tarjeta Central Sólida escalada a 9:16 ----
-                Surface(
+            Spacer(modifier = Modifier.height(1.dp))
+
+            // ---- Tarjeta Central Sólida ----
+            Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = cardBg,
                     border = BorderStroke(1.dp, cardBorder),
@@ -246,7 +244,7 @@ fun PantallaEsperandoAceptacion(
                                         Icon(
                                             imageVector = Icons.Default.Add,
                                             contentDescription = null,
-                                            tint = if (isDark) Color.Black else Color.White,
+                                            tint = paleta.verdeTexto,
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
@@ -254,7 +252,7 @@ fun PantallaEsperandoAceptacion(
                                             text = stringResource(R.string.pausado_crear_propio),
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (isDark) Color.Black else Color.White
+                                            color = paleta.verdeTexto
                                         )
                                     }
                                 }
@@ -313,15 +311,15 @@ fun PantallaEsperandoAceptacion(
                         }
                     }
                 }
-            }
 
             // ---- Opción Cerrar Sesión ----
             if (onCerrarSesion != null) {
+                Spacer(modifier = Modifier.height(16.dp))
                 Surface(
                     onClick = onCerrarSesion,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(42.dp),
+                        .height(TokeMedidas.BotonAltura),
                     shape = RoundedCornerShape(9999.dp),
                     color = paleta.textoPrincipal,
                 ) {

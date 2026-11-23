@@ -56,6 +56,7 @@ import com.flabs.cobrate.features.acceso.BotonAtras
 import com.flabs.cobrate.features.acceso.EspacioAcceso
 import com.flabs.cobrate.features.acceso.TituloAcceso
 import com.flabs.cobrate.ui.theme.PlusJakartaSans
+import com.flabs.cobrate.ui.theme.TokeMedidas
 import com.flabs.cobrate.ui.theme.TokePaleta
 import com.flabs.cobrate.ui.theme.tokePaleta
 import kotlinx.coroutines.flow.filter
@@ -104,7 +105,7 @@ fun ConfirmarInvitacionScreen(
             }
     }
 
-    AccesoFondo(paleta = paleta, esDesplazable = false) {
+    AccesoFondo(paleta = paleta, esDesplazable = true) {
         BotonAtras(paleta, onVolver)
         TituloAcceso(paleta, stringResource(R.string.encontrado_titulo))
 
@@ -121,10 +122,9 @@ fun ConfirmarInvitacionScreen(
             val dueno = remember(preview) {
                 AccesoLogica.nombreDueno(preview?.duenoNombreVisible, preview?.duenoUsername)
             }
+            Spacer(modifier = Modifier.height(TokeMedidas.EntreTituloYContenido))
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -136,14 +136,14 @@ fun ConfirmarInvitacionScreen(
                     texto = stringResource(R.string.encontrado_verificacion_texto),
                 )
             }
+            Spacer(modifier = Modifier.height(TokeMedidas.EntreTituloYContenido))
         } else {
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.height(TokeMedidas.EntreTituloYContenido))
         }
         BotonAcceso(
             paleta = paleta,
             texto = stringResource(R.string.encontrado_aceptar),
             principal = !loading && errorPreview == null,
-            altura = 48.dp,
         ) {
             if (loading || errorPreview != null) return@BotonAcceso
             scope.launch {
@@ -186,7 +186,6 @@ fun ConfirmarInvitacionScreen(
             paleta = paleta,
             texto = stringResource(R.string.pausado_volver),
             principal = false,
-            altura = 48.dp,
             onClick = onVolver,
         )
         Text(

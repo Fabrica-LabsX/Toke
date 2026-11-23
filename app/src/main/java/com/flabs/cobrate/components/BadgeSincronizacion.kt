@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import com.flabs.cobrate.ui.theme.TokeMedidas
 import com.flabs.cobrate.ui.theme.tokePaleta
 
 /**
@@ -41,21 +42,21 @@ fun BadgeSincronizacion(
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(TokeMedidas.BadgeRadio),
         color = fondo,
         border = BorderStroke(1.dp, borde),
-        modifier = modifier.size(36.dp),
+        modifier = modifier.size(TokeMedidas.BadgeTamano),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
-                painter = painterResource(id = TokeIcons.SyncError), // solo el icono de sincronización, sin check
+                painter = painterResource(id = TokeIcons.Sincronizar), // solo el icono de sincronización, sin check
                 contentDescription = if (operativo) {
                     "Servicio activo. Ver permisos"
                 } else {
                     "Servicio con problemas. Ver permisos"
                 },
                 tint = if (operativo) Color.Black else Color.White,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(TokeMedidas.BadgeIcono),
             )
         }
     }

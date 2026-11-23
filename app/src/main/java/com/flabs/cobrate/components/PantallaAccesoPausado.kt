@@ -8,8 +8,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,51 +54,50 @@ fun PantallaAccesoPausado(
 ) {
     val paleta = tokePaleta()
 
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(paleta.fondo)
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        if (onVolver != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            ) {
-                Surface(
-                    onClick = onVolver,
-                    shape = RoundedCornerShape(12.dp),
-                    color = paleta.tarjeta,
-                    border = BorderStroke(1.dp, paleta.borde),
-                    modifier = Modifier.size(TokeMedidas.BotonIcono),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            painter = painterResource(id = TokeIcons.FlechaAtras),
-                            contentDescription = "Volver",
-                            tint = paleta.textoPrincipal,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-            }
-        }
-
-        Box(
+        Column(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = maxHeight)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = TokeMedidas.MargenLateral, vertical = 16.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                if (onVolver != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                    ) {
+                        Surface(
+                            onClick = onVolver,
+                            shape = RoundedCornerShape(12.dp),
+                            color = paleta.tarjeta,
+                            border = BorderStroke(1.dp, paleta.borde),
+                            modifier = Modifier.size(TokeMedidas.BotonIcono),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    painter = painterResource(id = TokeIcons.FlechaAtras),
+                                    contentDescription = "Volver",
+                                    tint = paleta.textoPrincipal,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
                 AccesoPausadoIcono(paleta = paleta)
                 Spacer(modifier = Modifier.height(18.dp))
                 Text(
@@ -127,41 +128,41 @@ fun PantallaAccesoPausado(
                 Spacer(modifier = Modifier.height(20.dp))
                 AccesoPausadoEstado(paleta = paleta, negocioNombre = negocioNombre)
             }
-        }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            if (onVerificarEstado != null) {
-                AccesoPausadoBoton(
-                    paleta = paleta,
-                    texto = "VERIFICAR SI YA ME REACTIVÓ",
-                    icono = TokeIcons.Sincronizar,
-                    relleno = true,
-                    onClick = onVerificarEstado,
-                )
-            }
-            if (onCambiarNegocio != null) {
-                AccesoPausadoBoton(
-                    paleta = paleta,
-                    texto = "Cambiar o unirme a otro negocio",
-                    icono = TokeIcons.Intercambiar,
-                    relleno = false,
-                    onClick = onCambiarNegocio,
-                )
-            }
-            if (onCrearNegocio != null) {
-                AccesoPausadoEnlace(paleta, "Crear mi propio negocio", null, onCrearNegocio)
-            }
-            if (onSalirDelNegocio != null) {
-                AccesoPausadoEnlace(paleta, "Salir del negocio", null, onSalirDelNegocio)
-            }
-            if (onCerrarSesion != null) {
-                AccesoPausadoEnlace(paleta, "Cerrar sesión", TokeIcons.CerrarSesion, onCerrarSesion)
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (onVerificarEstado != null) {
+                    AccesoPausadoBoton(
+                        paleta = paleta,
+                        texto = "VERIFICAR SI YA ME REACTIVÓ",
+                        icono = TokeIcons.Sincronizar,
+                        relleno = true,
+                        onClick = onVerificarEstado,
+                    )
+                }
+                if (onCambiarNegocio != null) {
+                    AccesoPausadoBoton(
+                        paleta = paleta,
+                        texto = "Cambiar o unirme a otro negocio",
+                        icono = TokeIcons.Intercambiar,
+                        relleno = false,
+                        onClick = onCambiarNegocio,
+                    )
+                }
+                if (onCrearNegocio != null) {
+                    AccesoPausadoEnlace(paleta, "Crear mi propio negocio", null, onCrearNegocio)
+                }
+                if (onSalirDelNegocio != null) {
+                    AccesoPausadoEnlace(paleta, "Salir del negocio", null, onSalirDelNegocio)
+                }
+                if (onCerrarSesion != null) {
+                    AccesoPausadoEnlace(paleta, "Cerrar sesión", TokeIcons.CerrarSesion, onCerrarSesion)
+                }
             }
         }
     }

@@ -61,6 +61,7 @@ import com.flabs.cobrate.features.business.NegocioViewModel
 import com.flabs.cobrate.features.business.ResumenDelDia
 import com.flabs.cobrate.features.worker.WorkerViewModel
 import com.flabs.cobrate.ui.theme.PlusJakartaSans
+import com.flabs.cobrate.ui.theme.TokeMedidas
 import com.flabs.cobrate.core.model.TipoMetodoCobro
 import com.flabs.cobrate.core.data.PreferenciasAppStore
 import com.flabs.cobrate.ui.theme.ThemeMode
@@ -558,9 +559,9 @@ private fun HomeScreenContent(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 16.dp),
+                            .padding(horizontal = TokeMedidas.MargenLateral),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(vertical = 12.dp),
+                        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
                     ) {
                         // 1. Resumen Principal del Día (Hero Balance Card)
                         if (esTrabajador) {
@@ -769,7 +770,7 @@ private fun HomeTopBarCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = TokeMedidas.MargenLateral)
             .padding(top = 8.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -830,8 +831,8 @@ private fun HomeTopBarCard(
         }
         if (mostrarBadgeOffline) {
             Surface(
-                modifier = Modifier.size(36.dp),
-                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.size(TokeMedidas.BadgeTamano),
+                shape = RoundedCornerShape(TokeMedidas.BadgeRadio),
                 color = homeColors().OfflineFondo,
                 border = BorderStroke(1.dp, homeColors().OfflineBorde)
             ) {
@@ -840,7 +841,7 @@ private fun HomeTopBarCard(
                         painter = androidx.compose.ui.res.painterResource(id = com.flabs.cobrate.components.TokeIcons.Offline),
                         contentDescription = "Sin conexión a internet",
                         tint = Color.Unspecified,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(TokeMedidas.BadgeIcono)
                     )
                 }
             }
@@ -1267,17 +1268,30 @@ private fun RecentOpsSection(
                 colors = CardDefaults.cardColors(containerColor = homeColors().TarjetaFondo),
                 border = BorderStroke(1.dp, homeColors().TarjetaBorde),
             ) {
-                Text(
-                    text = stringResource(R.string.home_sin_operaciones),
-                    style = androidx.compose.ui.text.TextStyle(
-                        fontFamily = PlusJakartaSans,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 14.sp,
-                    ),
-                    color = homeColors().TextoSecundario,
-                    modifier = Modifier.padding(20.dp),
-                    textAlign = TextAlign.Center
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp, horizontal = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        painter = androidx.compose.ui.res.painterResource(id = com.flabs.cobrate.components.TokeIcons.Recibo),
+                        contentDescription = null,
+                        tint = homeColors().TextoSecundario,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.home_sin_operaciones),
+                        style = androidx.compose.ui.text.TextStyle(
+                            fontFamily = PlusJakartaSans,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 14.sp,
+                        ),
+                        color = homeColors().TextoSecundario,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         } else {
             // El trabajador junto a la hora solo se muestra si el negocio asigna cobros (2 o más trabajadores).

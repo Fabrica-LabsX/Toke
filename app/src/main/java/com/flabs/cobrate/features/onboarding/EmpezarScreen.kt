@@ -51,6 +51,7 @@ import com.flabs.cobrate.features.acceso.BotonAtras
 import com.flabs.cobrate.features.acceso.TarjetaOpcionAcceso
 import com.flabs.cobrate.features.acceso.validarCodigoInvitacion
 import com.flabs.cobrate.ui.theme.PlusJakartaSans
+import com.flabs.cobrate.ui.theme.TokeMedidas
 import com.flabs.cobrate.ui.theme.tokePaleta
 import kotlinx.coroutines.launch
 
@@ -71,7 +72,7 @@ fun EmpezarScreen(
     val paleta = tokePaleta()
     val focusManager = LocalFocusManager.current
 
-    AccesoFondo(paleta = paleta, esDesplazable = false) {
+    AccesoFondo(paleta = paleta, esDesplazable = true) {
         if (onVolver != null) {
             BotonAtras(paleta, onVolver)
         }
@@ -102,35 +103,32 @@ fun EmpezarScreen(
 
         Spacer(modifier = Modifier.height(2.dp))
 
-        // Opción 1: Modo Dueño (Expandida ocupando su proporción)
+        // Opción 1: Modo Dueño
         TarjetaOpcionAcceso(
             paleta = paleta,
             icono = TokeIcons.Tienda,
             etiqueta = stringResource(R.string.empezar_modo_dueno),
             titulo = stringResource(R.string.empezar_soy_dueno),
             texto = stringResource(R.string.empezar_texto_dueno),
-            modifier = Modifier.weight(0.9f),
         ) {
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.height(TokeMedidas.EntreTituloYContenido))
             BotonAcceso(
                 paleta = paleta,
                 texto = stringResource(R.string.empezar_crear_negocio),
                 principal = true,
-                altura = 48.dp,
                 onClick = onCrearNegocio,
             )
         }
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // Opción 2: Modo Equipo (Expandida con campo y botón propios)
+        // Opción 2: Modo Equipo
         TarjetaOpcionAcceso(
             paleta = paleta,
             icono = TokeIcons.Llave,
             etiqueta = stringResource(R.string.empezar_modo_equipo),
             titulo = stringResource(R.string.empezar_tengo_codigo),
             texto = stringResource(R.string.empezar_texto_equipo),
-            modifier = Modifier.weight(1.15f),
         ) {
             // Cuadro de código expandido
             Surface(
@@ -194,14 +192,13 @@ fun EmpezarScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.height(TokeMedidas.EntreTituloYContenido))
 
             // Botón de Unirme a pantalla completa
             BotonAcceso(
                 paleta = paleta,
                 texto = stringResource(R.string.empezar_unirme),
                 principal = codigoInput.isNotBlank(),
-                altura = 48.dp,
                 onClick = {
                     focusManager.clearFocus()
                     if (codigoInput.isNotBlank()) {

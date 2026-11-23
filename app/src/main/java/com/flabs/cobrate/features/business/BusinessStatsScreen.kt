@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import com.flabs.cobrate.R
 import com.flabs.cobrate.components.TokeIcons
 import com.flabs.cobrate.features.acceso.BotonAcceso
+import com.flabs.cobrate.features.acceso.BotonAtras
 import com.flabs.cobrate.features.reportes.PeriodoReporte
 import com.flabs.cobrate.features.planes.ActivarProDialogo
 import com.flabs.cobrate.features.planes.Plan
@@ -69,6 +70,7 @@ import kotlinx.coroutines.launch
 fun BusinessStatsScreen(
     businessViewModel: BusinessViewModel,
     onIrAPlanes: () -> Unit = {},
+    onVolver: (() -> Unit)? = null,
 ) {
     val paleta = tokePaleta()
     val context = LocalContext.current
@@ -100,6 +102,10 @@ fun BusinessStatsScreen(
         verticalArrangement = Arrangement.spacedBy(TokeMedidas.EntreGrupos),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onVolver != null) {
+                BotonAtras(paleta, onVolver)
+                Spacer(modifier = Modifier.width(10.dp))
+            }
             Surface(shape = RoundedCornerShape(14.dp), color = paleta.tileFondo, modifier = Modifier.size(48.dp)) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(

@@ -26,4 +26,9 @@ object TokeMedidas {
     val EntreTituloYContenido = 16.dp
     val EntreGrupos = 12.dp
     val PaddingTarjeta = 16.dp
+
+    /** Badges de estado en cabeceras (sincronización, conexión online/offline). */
+    val BadgeTamano = 36.dp
+    val BadgeRadio = 10.dp
+    val BadgeIcono = 20.dp
 }

@@ -58,7 +58,7 @@ fun BienvenidaScreen(
     val paleta = tokePaleta()
     AccesoFondo(paleta = paleta, esDesplazable = false) {
         // En pantallas 9:16 la ilustración se centra en el espacio libre sin permitir swipe vertical
-        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.weight(1f).fillMaxWidth().heightIn(max = 280.dp), contentAlignment = Alignment.Center) {
             IlustracionBienvenida(paleta)
         }
         TituloAcceso(
@@ -67,8 +67,8 @@ fun BienvenidaScreen(
             subtitulo = "Notificaciones de pago al instante para tu negocio.",
         )
         Spacer(modifier = Modifier.height(10.dp))
-        BotonAcceso(paleta, stringResource(R.string.bienvenida_iniciar_sesion), principal = false, altura = 44.dp, onClick = onIniciarSesion)
-        BotonAcceso(paleta, "+ " + stringResource(R.string.bienvenida_crear_cuenta), principal = true, altura = 44.dp, onClick = onCrearCuenta)
+        BotonAcceso(paleta, stringResource(R.string.bienvenida_iniciar_sesion), principal = false, onClick = onIniciarSesion)
+        BotonAcceso(paleta, "+ " + stringResource(R.string.bienvenida_crear_cuenta), principal = true, onClick = onCrearCuenta)
         Spacer(modifier = Modifier.height(10.dp))
         Text(
             text = "Versión 1.5.1 - FLABS",

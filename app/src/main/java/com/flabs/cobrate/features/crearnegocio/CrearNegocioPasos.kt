@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -104,7 +105,14 @@ fun PasoNombreYColor(
     onAtras: () -> Unit,
 ) {
     var hojaIcono by remember { mutableStateOf(false) }
-    AccesoFondo(paleta = paleta) {
+    AccesoFondo(
+        paleta = paleta,
+        pie = {
+            BotonAcceso(paleta, "Continuar", principal = CrearNegocioLogica.nombreValido(nombre)) {
+                if (CrearNegocioLogica.nombreValido(nombre)) onContinuar()
+            }
+        },
+    ) {
         CabeceraPaso(paleta, 1, onAtras)
         TituloAcceso(paleta, "¿Cómo se llama tu negocio?", "Elige el nombre y el color que verá tu equipo.")
         CampoAcceso(paleta, "Nombre comercial", nombre, "Ej: Mi Bodeguita", onNombre)
@@ -173,11 +181,6 @@ fun PasoNombreYColor(
                     }
                 }
             }
-        }
-
-        EspacioAcceso(4)
-        BotonAcceso(paleta, "Continuar", principal = CrearNegocioLogica.nombreValido(nombre)) {
-            if (CrearNegocioLogica.nombreValido(nombre)) onContinuar()
         }
     }
     if (hojaIcono) HojaIconoNegocio(paleta, tipo, onTipo) { hojaIcono = false }
@@ -346,7 +349,7 @@ fun PasoMediosCobro(
         BotonAcceso(paleta, if (existentes.isEmpty()) "Vincular un método" else "Vincular otro método", principal = false) {
             mostrarHoja = true
         }
-        Spacer(modifier = Modifier.weight(1f))
+        Spacer(modifier = Modifier.height(16.dp))
         BotonAcceso(paleta, if (existentes.isEmpty()) "Lo haré después" else "Continuar", principal = existentes.isNotEmpty(), onClick = onContinuar)
     }
     if (mostrarHoja) {

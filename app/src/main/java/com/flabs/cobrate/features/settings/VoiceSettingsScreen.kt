@@ -46,6 +46,7 @@ import com.flabs.cobrate.core.logic.AndroidTtsVoiceEngine
 import com.flabs.cobrate.core.model.ConfiguracionDeVoz
 import com.flabs.cobrate.core.model.ModoVoz
 import com.flabs.cobrate.features.acceso.BotonAcceso
+import com.flabs.cobrate.features.acceso.BotonAtras
 import com.flabs.cobrate.features.planes.ActivarProDialogo
 import com.flabs.cobrate.features.planes.PlanLogica
 import com.flabs.cobrate.features.planes.PlanStore
@@ -63,7 +64,8 @@ import com.flabs.cobrate.ui.theme.tokePaleta
  */
 @Composable
 fun VoiceSettingsScreen(
-    ttsEngine: AndroidTtsVoiceEngine = viewModel()
+    ttsEngine: AndroidTtsVoiceEngine = viewModel(),
+    onVolver: (() -> Unit)? = null,
 ) {
     val paleta = tokePaleta()
     val config by ConfiguracionDeVozStore.configuracion.collectAsState()
@@ -86,6 +88,10 @@ fun VoiceSettingsScreen(
         verticalArrangement = Arrangement.spacedBy(TokeMedidas.EntreGrupos),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onVolver != null) {
+                BotonAtras(paleta, onVolver)
+                Spacer(modifier = Modifier.width(10.dp))
+            }
             Surface(shape = RoundedCornerShape(14.dp), color = paleta.tileFondo, modifier = Modifier.size(48.dp)) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(

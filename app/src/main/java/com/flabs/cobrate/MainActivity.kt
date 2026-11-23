@@ -782,11 +782,14 @@ fun CobrateApp() {
                 BusinessStatsScreen(
                     businessViewModel = businessViewModel,
                     onIrAPlanes = { navController.irADetalle(Routes.PLAN_FACTURACION_DUENO) },
+                    onVolver = { navController.popBackStack() },
                 )
             }
 
             composableToke(Routes.PLAN_FACTURACION_DUENO) {
-                BillingPlanScreen()
+                BillingPlanScreen(
+                    onVolver = { navController.popBackStack() },
+                )
             }
 
             composableToke(Routes.ACERCA_DE) {
@@ -832,7 +835,9 @@ fun CobrateApp() {
             }
 
             composableToke(Routes.VOZ) {
-                VoiceSettingsScreen()
+                VoiceSettingsScreen(
+                    onVolver = { navController.popBackStack() },
+                )
             }
 
             composable(Routes.MIS_NEGOCIOS) {
