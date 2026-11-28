@@ -69,9 +69,10 @@ extensions.configure<ApplicationExtension> {
 
     buildTypes {
         release {
+            val minificar = project.hasProperty("minificar")
             // R8: achica, ofusca y quita los Log.d/v/i de la versión final. Reglas en proguard-rules.pro.
             optimization {
-                enable = true
+                enable = minificar
                 keepRules {
                     files.add(getDefaultProguardFile("proguard-android-optimize.txt"))
                     files.add(file("proguard-rules.pro"))
@@ -89,6 +90,9 @@ extensions.configure<ApplicationExtension> {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+    androidResources {
+        localeFilters += listOf("es", "en")
     }
 }
 
@@ -112,7 +116,6 @@ dependencies {
     implementation(libs.composeToolingPreview)
     implementation(libs.composeMaterial3)
     implementation(libs.composeMaterialIconsCore)
-    implementation(libs.composeMaterialIconsExtended)
     implementation(libs.activityCompose)
     implementation(libs.navigationCompose)
     implementation(libs.lifecycleViewmodelCompose)

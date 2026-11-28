@@ -17,8 +17,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -338,7 +338,7 @@ private fun HomeScreenContent(
                             modifier = Modifier.padding(32.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.CloudOff,
+                                painter = painterResource(id = R.drawable.ic_cloud_off),
                                 contentDescription = null,
                                 modifier = Modifier.size(64.dp),
                                 tint = MaterialTheme.colorScheme.error
@@ -1190,7 +1190,7 @@ private fun AlertasCard(alerta: Alerta) {
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Default.ErrorOutline,
+                        painter = painterResource(id = R.drawable.ic_error_outline),
                         contentDescription = "Alerta",
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(20.dp),
@@ -1440,7 +1440,7 @@ private fun NoBusinessHub(
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
-                    imageVector = Icons.Default.Storefront,
+                    painter = painterResource(id = R.drawable.ic_storefront),
                     contentDescription = null,
                     modifier = Modifier.size(48.dp),
                     tint = MaterialTheme.colorScheme.primary,

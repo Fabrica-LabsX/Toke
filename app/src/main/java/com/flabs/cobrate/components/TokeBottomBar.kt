@@ -13,8 +13,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material3.*
+import com.flabs.cobrate.R
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -195,7 +195,7 @@ fun TokeBottomBar(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 Icon(
-                    imageVector = Icons.Default.QrCode2,
+                    painter = painterResource(id = R.drawable.ic_qr_code_2),
                     contentDescription = "Recibir",
                     modifier = Modifier.size(24.dp),
                     tint = colors.FabContenido,

@@ -53,7 +53,6 @@ ktorClientAndroid = { group = "io.ktor", name = "ktor-client-android", version.r
 ktorClientOkhttp = { group = "io.ktor", name = "ktor-client-okhttp", version.ref = "ktorClientAndroid" }
 coil = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 composeMaterialIconsCore = { group = "androidx.compose.material", name = "material-icons-core" }
-composeMaterialIconsExtended = { group = "androidx.compose.material", name = "material-icons-extended" }
 google-mlkit-barcode-scanning = { group = "com.google.mlkit", name = "barcode-scanning", version.ref = "barcodeScanning" }
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
 firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging" }

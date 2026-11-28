@@ -32,7 +32,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Remove
+import androidx.compose.ui.res.painterResource
+import com.flabs.cobrate.R
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Button
@@ -258,7 +259,7 @@ fun QrEditorScreen(
                             },
                             modifier = Modifier.size(36.dp)
                         ) {
-                            Icon(Icons.Default.Remove, contentDescription = "Alejar", tint = Color.White, modifier = Modifier.size(20.dp))
+                            Icon(painter = painterResource(id = R.drawable.ic_remove), contentDescription = "Alejar", tint = Color.White, modifier = Modifier.size(20.dp))
                         }
                         
                         Slider(

@@ -14,18 +14,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material.icons.outlined.HourglassTop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -110,7 +107,7 @@ fun PantallaEsperandoAceptacion(
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Outlined.HourglassTop,
+                                        painter = painterResource(id = R.drawable.ic_hourglass_top),
                                         contentDescription = null,
                                         tint = paleta.ambar,
                                         modifier = Modifier.size(22.dp)
@@ -176,7 +173,7 @@ fun PantallaEsperandoAceptacion(
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
-                                            imageVector = Icons.Default.Storefront,
+                                            painter = painterResource(id = R.drawable.ic_storefront),
                                             contentDescription = null,
                                             tint = Color.White,
                                             modifier = Modifier.size(18.dp)
@@ -296,7 +293,7 @@ fun PantallaEsperandoAceptacion(
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Schedule,
+                                painter = painterResource(id = R.drawable.ic_schedule),
                                 contentDescription = null,
                                 tint = bodyTextColor,
                                 modifier = Modifier.size(13.dp)
@@ -329,7 +326,7 @@ fun PantallaEsperandoAceptacion(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Logout,
+                            painter = painterResource(id = R.drawable.ic_logout),
                             contentDescription = null,
                             tint = paleta.fondo,
                             modifier = Modifier.size(15.dp)
