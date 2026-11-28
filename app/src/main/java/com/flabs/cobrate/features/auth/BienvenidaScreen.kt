@@ -71,7 +71,7 @@ fun BienvenidaScreen(
         BotonAcceso(paleta, "+ " + stringResource(R.string.bienvenida_crear_cuenta), principal = true, onClick = onCrearCuenta)
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-            text = "Versión 1.5.7 - FLABS",
+            text = "Versión 1.5.8 - FLABS",
             style = TextStyle(
                 fontFamily = PlusJakartaSans,
                 fontWeight = FontWeight.Medium,

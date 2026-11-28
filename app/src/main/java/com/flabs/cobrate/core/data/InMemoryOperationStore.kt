@@ -144,6 +144,22 @@ object InMemoryOperationStore {
                 return Result.failure(error)
             }
 
+            if (error is SesionSupabaseNoDisponibleException) {
+                LogSeguro.w(
+                    "InMemoryOperationStore",
+                    "Operación ${operacion.id.take(8)} conservada como pendiente por sesión Supabase ausente/401 (http=${error.codigoHttp ?: "N/A"})"
+                )
+                appContext?.let { ctx ->
+                    val ownerId = CuentaStore.sesionActual.value?.id
+                    OperacionPendienteStore.agregar(ctx, operacion, ownerId, EstadoSincronizacion.ERROR)
+                    if (_operaciones.value.none { it.id == operacion.id }) {
+                        _operaciones.value = _operaciones.value + operacion
+                        persistir()
+                    }
+                }
+                return Result.failure(error)
+            }
+
             val sinRed = !NetworkMonitor.disponible.value
             val estadoSinc = if (sinRed) EstadoSincronizacion.ESPERANDO_RED else EstadoSincronizacion.ERROR
 

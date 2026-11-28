@@ -25,8 +25,8 @@ extensions.configure<ApplicationExtension> {
         applicationId = "com.flabs.cobrate"
         minSdk = 24
         targetSdk = 37
-        versionCode = 6
-        versionName = "1.5.7"
+        versionCode = 7
+        versionName = "1.5.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

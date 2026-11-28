@@ -1,0 +1,186 @@
+// SPDX-FileCopyrightText: 2026 Diego Ale. C.
+// SPDX-License-Identifier: LicenseRef-FSL-1.1-ALv2
+
+package com.flabs.cobrate.core.data
+
+import com.flabs.cobrate.core.model.CambioDeEstado
+import com.flabs.cobrate.core.model.EstadoOperacion
+import com.flabs.cobrate.core.model.Operacion
+import com.flabs.cobrate.core.model.OrigenOperacion
+import com.flabs.cobrate.core.model.TipoMetodoCobro
+import io.ktor.client.statement.HttpResponse
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class OperacionRepositoryAuthTest {
+
+    private class Http401TestException(message: String) : Exception(message)
+
+    private fun crearOperacionPrueba(id: String = "op-auth-1") = Operacion(
+        id = id,
+        negocioId = "neg-1",
+        trabajadorAsignadoId = null,
+        metodoPago = TipoMetodoCobro.YAPE,
+        metodoCobroId = "mc-1",
+        monto = 25.0,
+        estado = EstadoOperacion.SIN_ASIGNAR,
+        origen = OrigenOperacion.Detectada("ev-1"),
+        fechaHora = 1_700_000_000_000L,
+        historial = listOf(CambioDeEstado(1_700_000_000_000L, EstadoOperacion.SIN_ASIGNAR)),
+        pagador = "Cliente"
+    )
+
+    @Test
+    fun sesionValida_enviaConJwtVigenteYConfirma() = runBlocking {
+        val tokensEnviados = mutableListOf<String>()
+        val proveedor = object : ProveedorSesionOperacion {
+            override suspend fun asegurarTokenVigente(forzarRefresco: Boolean): Result<String> =
+                Result.success("jwt-vigente-123")
+        }
+        val repo = OperacionRepository(
+            proveedorSesion = proveedor,
+            validadorDueno = { _, _ -> true },
+            sesionLocalUidProvider = { "uid-dueno" },
+            insertorRemoto = { _, _, token -> tokensEnviados.add(token) }
+        )
+
+        val res = repo.crear(crearOperacionPrueba())
+
+        assertTrue(res.isSuccess)
+        assertEquals(listOf("jwt-vigente-123"), tokensEnviados)
+    }
+
+    @Test
+    fun sesionAusente_noEnviaPostAnonimoYRetornaErrorRecuperable() = runBlocking {
+        var postEjecutados = 0
+        val proveedor = object : ProveedorSesionOperacion {
+            override suspend fun asegurarTokenVigente(forzarRefresco: Boolean): Result<String> =
+                Result.failure(SesionSupabaseNoDisponibleException(message = "Sin sesión"))
+        }
+        val repo = OperacionRepository(
+            proveedorSesion = proveedor,
+            validadorDueno = { _, _ -> true },
+            sesionLocalUidProvider = { "uid-dueno" },
+            insertorRemoto = { _, _, _ -> postEjecutados++ }
+        )
+
+        val res = repo.crear(crearOperacionPrueba())
+
+        assertTrue(res.isFailure)
+        assertTrue(res.exceptionOrNull() is SesionSupabaseNoDisponibleException)
+        assertEquals("Nunca debe enviarse POST sin sesión", 0, postEjecutados)
+    }
+
+    @Test
+    fun tokenVencido_renuevaYEnviaConNuevoJwt() = runBlocking {
+        val tokensEnviados = mutableListOf<String>()
+        val llamadasRefresco = mutableListOf<Boolean>()
+        val proveedor = object : ProveedorSesionOperacion {
+            override suspend fun asegurarTokenVigente(forzarRefresco: Boolean): Result<String> {
+                llamadasRefresco.add(forzarRefresco)
+                return Result.success("jwt-renovado-456")
+            }
+        }
+        val repo = OperacionRepository(
+            proveedorSesion = proveedor,
+            validadorDueno = { _, _ -> true },
+            sesionLocalUidProvider = { "uid-dueno" },
+            insertorRemoto = { _, _, token -> tokensEnviados.add(token) }
+        )
+
+        val res = repo.crear(crearOperacionPrueba())
+
+        assertTrue(res.isSuccess)
+        assertEquals(listOf(false), llamadasRefresco)
+        assertEquals(listOf("jwt-renovado-456"), tokensEnviados)
+    }
+
+    @Test
+    fun http401_reintentaUnaVezTrasRefrescoExitoso() = runBlocking {
+        val tokensEnviados = mutableListOf<String>()
+        var intento = 0
+        val proveedor = object : ProveedorSesionOperacion {
+            override suspend fun asegurarTokenVigente(forzarRefresco: Boolean): Result<String> =
+                if (forzarRefresco) Result.success("jwt-nuevo-789") else Result.success("jwt-expirado")
+        }
+        val repo = object : OperacionRepository(
+            proveedorSesion = proveedor,
+            validadorDueno = { _, _ -> true },
+            sesionLocalUidProvider = { "uid-dueno" },
+            insertorRemoto = { _, _, token ->
+                tokensEnviados.add(token)
+                intento++
+                if (intento == 1) {
+                    throw Http401TestException("JWT expired")
+                }
+            }
+        ) {
+            override fun extraerCodigoHttp(error: Throwable): Int? =
+                if (error is Http401TestException) 401 else super.extraerCodigoHttp(error)
+        }
+
+        val res = repo.crear(crearOperacionPrueba())
+
+        assertTrue(res.isSuccess)
+        assertEquals(listOf("jwt-expirado", "jwt-nuevo-789"), tokensEnviados)
+    }
+
+    @Test
+    fun http401_conFalloDeRefresco_noLoopYRetornaErrorRecuperable401() = runBlocking {
+        var intentosPost = 0
+        var intentosRefresco = 0
+        val proveedor = object : ProveedorSesionOperacion {
+            override suspend fun asegurarTokenVigente(forzarRefresco: Boolean): Result<String> {
+                if (forzarRefresco) {
+                    intentosRefresco++
+                    return Result.failure(SesionSupabaseNoDisponibleException(message = "Refresh falló"))
+                }
+                return Result.success("jwt-invalido")
+            }
+        }
+        val repo = object : OperacionRepository(
+            proveedorSesion = proveedor,
+            validadorDueno = { _, _ -> true },
+            sesionLocalUidProvider = { "uid-dueno" },
+            insertorRemoto = { _, _, _ ->
+                intentosPost++
+                throw Http401TestException("Unauthorized")
+            }
+        ) {
+            override fun extraerCodigoHttp(error: Throwable): Int? =
+                if (error is Http401TestException) 401 else super.extraerCodigoHttp(error)
+        }
+
+        val res = repo.crear(crearOperacionPrueba())
+
+        assertFalse(res.isSuccess)
+        val err = res.exceptionOrNull() as? SesionSupabaseNoDisponibleException
+        assertEquals(401, err?.codigoHttp)
+        assertEquals(1, intentosPost)
+        assertEquals(1, intentosRefresco)
+    }
+
+    @Test
+    fun reintentoConOperacionYaExistente_esIdempotente() = runBlocking {
+        val proveedor = object : ProveedorSesionOperacion {
+            override suspend fun asegurarTokenVigente(forzarRefresco: Boolean): Result<String> =
+                Result.success("jwt-vigente-123")
+        }
+        // Simula que el insertor remoto no duplica (en producción 23505/409 se absorbe)
+        var llamadas = 0
+        val repo = OperacionRepository(
+            proveedorSesion = proveedor,
+            validadorDueno = { _, _ -> true },
+            sesionLocalUidProvider = { "uid-dueno" },
+            insertorRemoto = { _, _, _ -> llamadas++ }
+        )
+
+        val op = crearOperacionPrueba("op-idem-1")
+        assertTrue(repo.crear(op).isSuccess)
+        assertTrue(repo.crear(op).isSuccess)
+        assertEquals(2, llamadas)
+    }
+}

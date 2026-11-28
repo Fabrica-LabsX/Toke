@@ -3,16 +3,92 @@
 
 package com.flabs.cobrate.core.data
 
+import com.flabs.cobrate.core.logic.LogSeguro
 import com.flabs.cobrate.core.model.CambioDeEstado
 import com.flabs.cobrate.core.model.EstadoOperacion
 import com.flabs.cobrate.core.model.Operacion
 import com.flabs.cobrate.core.model.OrigenOperacion
 import com.flabs.cobrate.core.model.TipoMetodoCobro
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
 import io.github.jan.supabase.postgrest.query.Order
+import io.ktor.client.plugins.ResponseException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+
+/**
+ * Error recuperable cuando no existe una sesión Supabase Auth vigente o el servidor responde 401.
+ * No debe descartarse la operación pendiente ni marcarse como confirmada/cuota consumida.
+ */
+internal class SesionSupabaseNoDisponibleException(
+    val codigoHttp: Int? = null,
+    message: String
+) : Exception(message)
+
+/**
+ * Abstracción mínima sobre la sesión de Supabase Auth para validar/refrescar el JWT antes de insertar
+ * operaciones y permitir pruebas unitarias deterministas sin red.
+ */
+internal interface ProveedorSesionOperacion {
+    suspend fun asegurarTokenVigente(forzarRefresco: Boolean = false): Result<String>
+}
+
+internal object SupabaseProveedorSesionOperacion : ProveedorSesionOperacion {
+    private const val TAG = "OperacionAuth"
+    private const val MARGEN_EXPIRACION_SEG = 30L
+
+    override suspend fun asegurarTokenVigente(forzarRefresco: Boolean): Result<String> = runCatching {
+        val auth = SupabaseClientProvider.supabase.auth
+        auth.awaitInitialization()
+
+        var sesion = auth.currentSessionOrNull()
+        val ahoraSeg = System.currentTimeMillis() / 1000L
+
+        if (sesion == null) {
+            LogSeguro.w(TAG, "endpoint=/rest/v1/operaciones hasSession=false hasToken=false resultado=bloqueado_sin_sesion")
+            throw SesionSupabaseNoDisponibleException(message = "No hay sesión vigente en Supabase Auth")
+        }
+
+        val expiracionRestanteSeg = sesion.expiresAt.epochSeconds - ahoraSeg
+        val necesitaRefresco = forzarRefresco ||
+            sesion.accessToken.isBlank() ||
+            expiracionRestanteSeg <= MARGEN_EXPIRACION_SEG
+
+        if (necesitaRefresco) {
+            LogSeguro.d(
+                TAG,
+                "endpoint=/rest/v1/operaciones hasSession=true expiracionEnSeg=$expiracionRestanteSeg accion=refrescar_sesion"
+            )
+            val refresco = runCatching { auth.refreshCurrentSession() }
+            if (refresco.isFailure) {
+                LogSeguro.w(
+                    TAG,
+                    "endpoint=/rest/v1/operaciones hasSession=true expiracionEnSeg=$expiracionRestanteSeg resultado=fallo_refresco",
+                    refresco.exceptionOrNull()
+                )
+                throw SesionSupabaseNoDisponibleException(
+                    message = "No se pudo renovar la sesión de Supabase Auth"
+                )
+            }
+            sesion = auth.currentSessionOrNull()
+        }
+
+        val token = sesion?.accessToken?.takeIf { it.isNotBlank() }
+        if (token == null) {
+            LogSeguro.w(TAG, "endpoint=/rest/v1/operaciones hasSession=${sesion != null} hasToken=false resultado=token_ausente")
+            throw SesionSupabaseNoDisponibleException(message = "Access token ausente tras validar sesión")
+        }
+
+        val restanteFinalSeg = sesion.expiresAt.epochSeconds - ahoraSeg
+        LogSeguro.d(
+            TAG,
+            "endpoint=/rest/v1/operaciones hasSession=true hasToken=true expiracionEnSeg=$restanteFinalSeg resultado=sesion_valida"
+        )
+        token
+    }
+}
 
 /**
  * Contrato del Repositorio de Operaciones para inyección desacoplada en ViewModels y Tests.
@@ -33,7 +109,15 @@ internal interface OperacionRepositoryContract {
  * Maneja la persistencia de [Operacion] y su historial de [CambioDeEstado]
  * en las tablas 'operaciones' y 'cambios_de_estado'.
  */
-internal open class OperacionRepository : OperacionRepositoryContract {
+internal open class OperacionRepository(
+    private val proveedorSesion: ProveedorSesionOperacion = SupabaseProveedorSesionOperacion,
+    private val validadorDueno: (negocioId: String, uid: String) -> Boolean = { negocioId, uid ->
+        val negocio = NegocioStore.buscarPorId(negocioId)
+        negocio != null && negocio.dueñoCuentaId == uid
+    },
+    private val sesionLocalUidProvider: () -> String? = { CuentaStore.sesionActual.value?.id },
+    private val insertorRemoto: (suspend (OperacionDto, List<CambioDeEstadoDto>, String) -> Unit)? = null
+) : OperacionRepositoryContract {
 
     private val postgrest by lazy { SupabaseClientProvider.supabase.postgrest }
 
@@ -43,24 +127,97 @@ internal open class OperacionRepository : OperacionRepositoryContract {
      * Inserción sin pedir la fila de vuelta (returnMinimal) para no depender de la política SELECT.
      */
     override suspend fun crear(operacion: Operacion): Result<Operacion> = runCatching {
-        val uid = CuentaStore.sesionActual.value?.id 
-            ?: throw SecurityException("No hay sesión activa para crear la operación")
-        val negocio = NegocioStore.buscarPorId(operacion.negocioId)
-        if (negocio == null || negocio.dueñoCuentaId != uid) {
+        val uid = sesionLocalUidProvider()
+            ?: throw SesionSupabaseNoDisponibleException(message = "No hay sesión activa para crear la operación")
+        if (!validadorDueno(operacion.negocioId, uid)) {
             throw SecurityException("Solo el dueño del negocio puede crear operaciones")
+        }
+
+        val tokenInicial = proveedorSesion.asegurarTokenVigente(forzarRefresco = false).getOrElse { err ->
+            throw (err as? SesionSupabaseNoDisponibleException
+                ?: SesionSupabaseNoDisponibleException(message = "Sesión Supabase no disponible"))
         }
 
         val ahora = System.currentTimeMillis()
         val dto = operacion.toDto(fechaCreacion = ahora)
-        
-        postgrest.from("operaciones").insert(dto)
+        val historialDtos = operacion.historial.map { it.toDto(operacion.id) }
 
-        if (operacion.historial.isNotEmpty()) {
-            val historialDtos = operacion.historial.map { it.toDto(operacion.id) }
-            postgrest.from("cambios_de_estado").insert(historialDtos)
+        try {
+            ejecutarInsercionIdempotente(dto, historialDtos, tokenInicial)
+            LogSeguro.d(TAG, "endpoint=/rest/v1/operaciones http=201 resultado=confirmada id=${operacion.id.take(8)}")
+        } catch (e: Throwable) {
+            val status = extraerCodigoHttp(e)
+            if (status == 401) {
+                LogSeguro.w(TAG, "endpoint=/rest/v1/operaciones http=401 accion=reintento_con_refresco id=${operacion.id.take(8)}")
+                val tokenRenovado = proveedorSesion.asegurarTokenVigente(forzarRefresco = true).getOrElse {
+                    LogSeguro.w(TAG, "endpoint=/rest/v1/operaciones http=401 resultado=pendiente_por_auth id=${operacion.id.take(8)}")
+                    throw SesionSupabaseNoDisponibleException(
+                        codigoHttp = 401,
+                        message = "Sesión rechazada con HTTP 401 y no pudo renovarse"
+                    )
+                }
+                try {
+                    ejecutarInsercionIdempotente(dto, historialDtos, tokenRenovado)
+                    LogSeguro.d(TAG, "endpoint=/rest/v1/operaciones http=201 resultado=confirmada_tras_refresco id=${operacion.id.take(8)}")
+                } catch (reintentoErr: Throwable) {
+                    val statusReintento = extraerCodigoHttp(reintentoErr)
+                    if (statusReintento == 401) {
+                        LogSeguro.w(TAG, "endpoint=/rest/v1/operaciones http=401 resultado=pendiente_tras_reintento id=${operacion.id.take(8)}")
+                        throw SesionSupabaseNoDisponibleException(
+                            codigoHttp = 401,
+                            message = "HTTP 401 persistente al insertar operación"
+                        )
+                    }
+                    throw reintentoErr
+                }
+            } else {
+                throw e
+            }
         }
 
         operacion
+    }
+
+    private suspend fun ejecutarInsercionIdempotente(
+        dto: OperacionDto,
+        historialDtos: List<CambioDeEstadoDto>,
+        tokenVigente: String
+    ) {
+        if (insertorRemoto != null) {
+            insertorRemoto.invoke(dto, historialDtos, tokenVigente)
+            return
+        }
+        try {
+            postgrest.from("operaciones").insert(dto)
+        } catch (e: Throwable) {
+            if (!esDuplicadoIdempotente(e)) throw e
+            LogSeguro.d(TAG, "endpoint=/rest/v1/operaciones resultado=idempotente_ya_existente id=${dto.id.take(8)}")
+        }
+
+        if (historialDtos.isNotEmpty()) {
+            try {
+                postgrest.from("cambios_de_estado").insert(historialDtos)
+            } catch (e: Throwable) {
+                if (!esDuplicadoIdempotente(e)) throw e
+            }
+        }
+    }
+
+    internal open fun extraerCodigoHttp(error: Throwable): Int? = when (error) {
+        is RestException -> error.statusCode
+        is ResponseException -> error.response.status.value
+        else -> null
+    }
+
+    private fun esDuplicadoIdempotente(error: Throwable): Boolean {
+        val status = extraerCodigoHttp(error)
+        if (status == 409) return true
+        val msg = error.message.orEmpty()
+        return msg.contains("23505") || msg.contains("duplicate key", ignoreCase = true)
+    }
+
+    companion object {
+        private const val TAG = "OperacionRepository"
     }
 
     /**

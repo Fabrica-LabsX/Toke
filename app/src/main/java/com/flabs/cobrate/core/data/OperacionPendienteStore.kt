@@ -34,6 +34,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Estado local de sincronización remota para operaciones pendientes de transmisión.
@@ -59,9 +60,15 @@ data class ElementoPendiente(
 object OperacionPendienteStore {
     
     private const val TAG = "OperacionPendienteStore"
+    private const val MAX_REINTENTOS_AUTO = 5
+    private val BACKOFF_MS = longArrayOf(5_000L, 15_000L, 45_000L, 120_000L, 300_000L)
+
+    private data class EstadoReintento(val intentos: Int, val proximoIntentoMs: Long)
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     
     private val mutexProcesamiento = Mutex()
+    private val reintentosPorOperacion = ConcurrentHashMap<String, EstadoReintento>()
     private var currentSessionUid: String? = null
     private var appContext: Context? = null
     
@@ -116,7 +123,26 @@ object OperacionPendienteStore {
                 val uid = currentSessionUid
                 if (disponible && uid != null && EstadoOperativoStore.encendido.value) {
                     if (_todasLasPendientes.value.any { it.ownerId == uid }) {
-                        LogSeguro.d(TAG, "Red disponible. Procesando cola pendiente para UID $uid...")
+                        LogSeguro.d(TAG, "Red disponible. Procesando cola pendiente para UID ${uid.take(6)}...")
+                        procesarCola(ctx)
+                    }
+                }
+            }
+        }
+
+        // 2b. Colector de recuperación de sesión Supabase Auth (p. ej. tras FalloDeRefresco -> Activa)
+        scope.launch {
+            SupabaseAuthBridge.estadoSesion.collect { estado ->
+                val uid = currentSessionUid
+                if (estado is EstadoSesion.Activa &&
+                    uid != null &&
+                    estado.usuario.id == uid &&
+                    NetworkMonitor.disponible.value &&
+                    EstadoOperativoStore.encendido.value
+                ) {
+                    reintentosPorOperacion.clear()
+                    if (_todasLasPendientes.value.any { it.ownerId == uid }) {
+                        LogSeguro.d(TAG, "Sesión Supabase Auth activa. Reintentando cola pendiente para UID ${uid.take(6)}...")
                         procesarCola(ctx)
                     }
                 }
@@ -176,20 +202,36 @@ object OperacionPendienteStore {
         }
 
         val operacion = elemento.operacion
+        reintentosPorOperacion.remove(operacionId)
         val result = repository.crear(operacion)
 
         if (result.isSuccess) {
-            LogSeguro.d(TAG, "Reintento manual exitoso para ${operacion.id}. Eliminando de cola.")
+            LogSeguro.d(TAG, "Reintento manual exitoso para ${operacion.id.take(8)}. Eliminando de cola.")
+            reintentosPorOperacion.remove(operacion.id)
             eliminarDeCola(context, operacion.id)
             notificarSiCorresponde(context, operacion, EstadoObservabilidadEnvio.ENVIADO)
             return Result.success(Unit)
         } else {
-            if (result.exceptionOrNull() is SecurityException) {
-                LogSeguro.w(TAG, "Reintento manual no autorizado para ${operacion.id}. Eliminando de cola.")
+            val error = result.exceptionOrNull()
+            if (error is SecurityException) {
+                LogSeguro.w(TAG, "Reintento manual no autorizado para ${operacion.id.take(8)}. Eliminando de cola.")
+                reintentosPorOperacion.remove(operacion.id)
                 eliminarDeCola(context, operacion.id)
-                return Result.failure(result.exceptionOrNull()!!)
+                return Result.failure(error)
             }
 
+            if (error is SesionSupabaseNoDisponibleException) {
+                LogSeguro.w(
+                    TAG,
+                    "Reintento manual pospuesto por sesión Supabase ausente/401 (http=${error.codigoHttp ?: "N/A"}) para ${operacion.id.take(8)}"
+                )
+                registrarBackoff(operacion.id)
+                actualizarEstadoSincronizacion(context, operacionId, EstadoSincronizacion.ERROR)
+                notificarSiCorresponde(context, operacion, EstadoObservabilidadEnvio.ERROR)
+                return Result.failure(error)
+            }
+
+            registrarBackoff(operacion.id)
             val sinRed = !NetworkMonitor.disponible.value
             val nuevoEstadoSinc = if (sinRed) EstadoSincronizacion.ESPERANDO_RED else EstadoSincronizacion.ERROR
             actualizarEstadoSincronizacion(context, operacionId, nuevoEstadoSinc)
@@ -197,12 +239,12 @@ object OperacionPendienteStore {
             val estadoEnvio = if (sinRed) EstadoObservabilidadEnvio.ESPERANDO_RED else EstadoObservabilidadEnvio.ERROR
             notificarSiCorresponde(context, operacion, estadoEnvio)
 
-            LogSeguro.e(TAG, "Reintento manual fallido para ${operacion.id}", result.exceptionOrNull())
-            return Result.failure(result.exceptionOrNull() ?: Exception("Error en envío"))
+            LogSeguro.e(TAG, "Reintento manual fallido para ${operacion.id.take(8)}", error)
+            return Result.failure(error ?: Exception("Error en envío"))
         }
     }
 
-    /** Procesa las operaciones pendientes del usuario activo. */
+    /** Procesa las operaciones pendientes del usuario activo con backoff controlado y validación de sesión. */
     private suspend fun procesarCola(context: Context) {
         if (!EstadoOperativoStore.encendido.value) {
             LogSeguro.d(TAG, "Procesamiento de cola omitido porque TOKE está apagado")
@@ -215,30 +257,74 @@ object OperacionPendienteStore {
         mutexProcesamiento.withLock {
             val pendientes = _todasLasPendientes.value.toList()
             if (pendientes.isEmpty()) return@withLock
-            
+
+            // Verificar sesión Supabase vigente antes de iterar para evitar ráfagas sin token.
+            val sesionValida = SupabaseProveedorSesionOperacion.asegurarTokenVigente(forzarRefresco = false)
+            if (sesionValida.isFailure) {
+                LogSeguro.w(TAG, "Procesamiento de cola pausado: no hay sesión Supabase Auth vigente.")
+                return@withLock
+            }
+
+            val ahoraMs = System.currentTimeMillis()
             for (elem in pendientes) {
                 if (elem.ownerId != currentUid) continue
 
                 val operacion = elem.operacion
+                val estadoReintento = reintentosPorOperacion[operacion.id]
+                if (estadoReintento != null) {
+                    if (estadoReintento.intentos >= MAX_REINTENTOS_AUTO) {
+                        LogSeguro.d(TAG, "Omitiendo reintento automático para ${operacion.id.take(8)}: máximo alcanzado (${estadoReintento.intentos})")
+                        continue
+                    }
+                    if (ahoraMs < estadoReintento.proximoIntentoMs) {
+                        continue
+                    }
+                }
+
                 val result = repository.crear(operacion)
 
                 if (result.isSuccess) {
-                    LogSeguro.d(TAG, "Reintento de cola exitoso para ${operacion.id}.")
+                    LogSeguro.d(TAG, "Reintento de cola exitoso para ${operacion.id.take(8)}.")
+                    reintentosPorOperacion.remove(operacion.id)
                     eliminarDeCola(context, operacion.id)
                     notificarSiCorresponde(context, operacion, EstadoObservabilidadEnvio.ENVIADO)
-                } else if (result.exceptionOrNull() is SecurityException) {
-                    LogSeguro.w(TAG, "Operación ${operacion.id} rechazada por permisos. Eliminando de cola.")
-                    eliminarDeCola(context, operacion.id)
                 } else {
-                    val sinRed = !NetworkMonitor.disponible.value
-                    val nuevoEstadoSinc = if (sinRed) EstadoSincronizacion.ESPERANDO_RED else EstadoSincronizacion.ERROR
-                    actualizarEstadoSincronizacion(context, operacion.id, nuevoEstadoSinc)
+                    val error = result.exceptionOrNull()
+                    if (error is SecurityException) {
+                        LogSeguro.w(TAG, "Operación ${operacion.id.take(8)} rechazada por permisos. Eliminando de cola.")
+                        reintentosPorOperacion.remove(operacion.id)
+                        eliminarDeCola(context, operacion.id)
+                    } else if (error is SesionSupabaseNoDisponibleException) {
+                        LogSeguro.w(
+                            TAG,
+                            "Sesión Supabase no disponible/401 (http=${error.codigoHttp ?: "N/A"}). Pausando cola para ${operacion.id.take(8)}."
+                        )
+                        registrarBackoff(operacion.id)
+                        actualizarEstadoSincronizacion(context, operacion.id, EstadoSincronizacion.ERROR)
+                        notificarSiCorresponde(context, operacion, EstadoObservabilidadEnvio.ERROR)
+                        break
+                    } else {
+                        registrarBackoff(operacion.id)
+                        val sinRed = !NetworkMonitor.disponible.value
+                        val nuevoEstadoSinc = if (sinRed) EstadoSincronizacion.ESPERANDO_RED else EstadoSincronizacion.ERROR
+                        actualizarEstadoSincronizacion(context, operacion.id, nuevoEstadoSinc)
 
-                    val estadoEnvio = if (sinRed) EstadoObservabilidadEnvio.ESPERANDO_RED else EstadoObservabilidadEnvio.ERROR
-                    notificarSiCorresponde(context, operacion, estadoEnvio)
+                        val estadoEnvio = if (sinRed) EstadoObservabilidadEnvio.ESPERANDO_RED else EstadoObservabilidadEnvio.ERROR
+                        notificarSiCorresponde(context, operacion, estadoEnvio)
+                    }
                 }
             }
         }
+    }
+
+    private fun registrarBackoff(operacionId: String, ahoraMs: Long = System.currentTimeMillis()) {
+        val previo = reintentosPorOperacion[operacionId]?.intentos ?: 0
+        val nuevosIntentos = previo + 1
+        val idx = (nuevosIntentos - 1).coerceIn(0, BACKOFF_MS.lastIndex)
+        reintentosPorOperacion[operacionId] = EstadoReintento(
+            intentos = nuevosIntentos,
+            proximoIntentoMs = ahoraMs + BACKOFF_MS[idx]
+        )
     }
 
     private suspend fun actualizarEstadoSincronizacion(context: Context, operacionId: String, nuevoEstado: EstadoSincronizacion) {

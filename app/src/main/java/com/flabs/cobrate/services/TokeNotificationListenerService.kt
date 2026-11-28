@@ -90,6 +90,8 @@ class TokeNotificationListenerService : NotificationListenerService() {
         sessionJob = SupervisorJob()
 
         EstadoOperativoStore.init(this)
+        com.flabs.cobrate.core.logic.NetworkMonitor.init(this)
+        com.flabs.cobrate.core.data.OperacionPendienteStore.init(this)
         CuentaStore.init(this)
         NegocioStore.init(this)
         RelacionCuentaNegocioStore.init(this)
