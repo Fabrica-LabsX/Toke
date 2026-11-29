@@ -52,7 +52,7 @@ class NegocioViewModel : ViewModel() {
             todas.filter { it.cuentaId == id }
         }.stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
+            started = SharingStarted.Eagerly,
             initialValue = emptyList()
         )
 
@@ -63,7 +63,7 @@ class NegocioViewModel : ViewModel() {
             todas.filter { it.cuentaId == id && (it.estado == EstadoRelacion.ACTIVA || it.estado == EstadoRelacion.PAUSADA || it.estado == EstadoRelacion.SOLICITADA || it.estado == EstadoRelacion.RECHAZADA) }
         }.stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
+            started = SharingStarted.Eagerly,
             initialValue = emptyList()
         )
 
@@ -75,7 +75,22 @@ class NegocioViewModel : ViewModel() {
             todos.filter { it.dueñoCuentaId == uid || it.id in idsVisibles }
         }.stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
+            started = SharingStarted.Eagerly,
+            initialValue = emptyList()
+        )
+
+    /** Negocios donde la cuenta puede operar (dueño o relación ACTIVA). */
+    val negociosElegibles: StateFlow<List<Negocio>> =
+        combine(sesion, relaciones, negocios) { cuenta, todasRels, todosNegocios ->
+            val uid = cuenta?.id ?: return@combine emptyList()
+            todosNegocios.filter { neg ->
+                val esDueno = neg.dueñoCuentaId == uid
+                val rel = todasRels.find { it.cuentaId == uid && it.negocioId == neg.id }
+                esDueno || rel?.estado == EstadoRelacion.ACTIVA
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
             initialValue = emptyList()
         )
 
@@ -86,7 +101,7 @@ class NegocioViewModel : ViewModel() {
             RolResolver.rolEfectivoDe(id, todas)
         }.stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
+            started = SharingStarted.Eagerly,
             initialValue = RolEfectivo.CARGANDO
         )
 
@@ -108,7 +123,7 @@ class NegocioViewModel : ViewModel() {
             rel?.rol
         }.stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
+            started = SharingStarted.Eagerly,
             initialValue = null
         )
 

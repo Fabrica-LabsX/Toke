@@ -170,6 +170,31 @@ object NegocioStore {
         scope.launch { persistir() }
     }
 
+    /** Selecciona determinísticamente un negocio elegible si aún no hay negocio activo (CAPA 70 P7). */
+    fun asegurarSeleccionSiFalta(
+        uid: String,
+        relaciones: List<com.flabs.cobrate.core.model.RelacionCuentaNegocio>
+    ) {
+        val elegibles = _negocios.value.filter { neg ->
+            val esDueno = neg.dueñoCuentaId == uid
+            val rel = relaciones.find { it.cuentaId == uid && it.negocioId == neg.id }
+            esDueno || rel?.estado == com.flabs.cobrate.core.model.EstadoRelacion.ACTIVA
+        }
+        val actual = _negocioActivoId.value
+        if (actual != null && elegibles.any { it.id == actual }) return
+        val preferido = if (elegibles.isNotEmpty()) {
+            val ultimo = ultimoGuardado(uid)
+            elegibles.find { it.id == ultimo }
+                ?: elegibles.find { it.dueñoCuentaId == uid }
+                ?: elegibles.first()
+        } else {
+            null
+        }
+        if (preferido?.id != actual) {
+            seleccionarNegocio(preferido?.id)
+        }
+    }
+
     /** Quita un negocio de la memoria y el disco (CAPA 41). */
     fun quitarNegocio(negocioId: String) {
         _negocios.value = _negocios.value.filterNot { it.id == negocioId }

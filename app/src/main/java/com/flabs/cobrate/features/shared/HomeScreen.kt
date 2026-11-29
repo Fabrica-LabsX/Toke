@@ -327,90 +327,84 @@ private fun HomeScreenContent(
             modifier = Modifier
                 .padding(innerPadding)
         ) {
-            if (estaCargandoGlobal) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    }
-                }
-            } else if (negocio == null && misNegocios.isEmpty()) {
-                if (estadoSync == EstadoSincronizacionRemota.ERROR) {
-                    LogSeguro.w("HomeScreen", "[UI] Mostrando pantalla de error de red/consulta")
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(32.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_cloud_off),
-                                contentDescription = null,
-                                modifier = Modifier.size(64.dp),
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Text(
-                                text = "No se pudo sincronizar la información",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "Ocurrió un problema de red o consulta. Revisa tu conexión e intenta nuevamente.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                textAlign = TextAlign.Center,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(24.dp))
-                            Button(
-                                onClick = {
-                                    val idActual = sesionActual?.id
-                                    if (idActual != null) {
-                                        scope.launch {
-                                            CuentaStore.sincronizarDatos(idActual)
-                                        }
-                                    }
-                                },
-                                shape = RoundedCornerShape(24.dp)
-                            ) {
-                                Text("Reintentar")
-                            }
-                        }
-                    }
-                } else if (estadoSync == EstadoSincronizacionRemota.EXITO) {
-                    EmpezarScreen(
-                        onCrearNegocio = onCrearNegocio,
-                        onValidarCodigo = { invitacion ->
-                            if (onConfirmarInvitacion != null) {
-                                onConfirmarInvitacion(invitacion)
-                            } else {
-                                onUnirmeNegocio()
-                            }
-                        },
-                        onCerrarSesion = { mostrarConfirmarCierre = true }
-                    )
-                } else {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                }
-            } else if (negocio == null) {
+            if (negocio == null) {
                 val relSolicitada = misRelaciones.find { it.estado == EstadoRelacion.SOLICITADA }
                 val relPausada = misRelaciones.find { it.estado == EstadoRelacion.PAUSADA }
                 val relRechazada = misRelaciones.find { it.estado == EstadoRelacion.RECHAZADA }
+                val tieneRelacionActiva = misRelaciones.any { it.estado == EstadoRelacion.ACTIVA }
 
-                when {
-                    relSolicitada != null -> {
-                        val negNombre = misNegocios.find { it.id == relSolicitada.negocioId }?.nombre ?: "este negocio"
+                when (
+                    com.flabs.cobrate.core.logic.EstadoArranque.evaluarHubSinNegocio(
+                        estaCargandoGlobal = estaCargandoGlobal,
+                        negociosStoreListo = negocioStoreListo,
+                        relacionesStoreListo = relacionStoreListo,
+                        estadoSync = estadoSync,
+                        hayNegociosVisibles = misNegocios.isNotEmpty(),
+                        tieneRelacionSolicitada = relSolicitada != null,
+                        tieneRelacionPausada = relPausada != null,
+                        tieneRelacionRechazada = relRechazada != null,
+                        tieneRelacionActiva = tieneRelacionActiva,
+                    )
+                ) {
+                    com.flabs.cobrate.core.logic.EstadoHubSinNegocio.CARGANDO -> {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    com.flabs.cobrate.core.logic.EstadoHubSinNegocio.ERROR_SINCRONIZACION -> {
+                        LogSeguro.w("HomeScreen", "[UI] Mostrando pantalla de error de red/consulta")
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(32.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_cloud_off),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(64.dp),
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                                Spacer(modifier = Modifier.height(16.dp))
+                                Text(
+                                    text = "No se pudo sincronizar la información",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "Ocurrió un problema de red o consulta. Revisa tu conexión e intenta nuevamente.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    textAlign = TextAlign.Center,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(24.dp))
+                                Button(
+                                    onClick = {
+                                        val idActual = sesionActual?.id
+                                        if (idActual != null) {
+                                            scope.launch {
+                                                CuentaStore.sincronizarDatos(idActual)
+                                            }
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(24.dp)
+                                ) {
+                                    Text("Reintentar")
+                                }
+                            }
+                        }
+                    }
+                    com.flabs.cobrate.core.logic.EstadoHubSinNegocio.ESPERANDO_ACEPTACION -> {
+                        val solicitada = relSolicitada!!
+                        val negNombre = misNegocios.find { it.id == solicitada.negocioId }?.nombre ?: "este negocio"
                         PantallaEsperandoAceptacion(
                             negocioNombre = negNombre,
-                            codigoUsado = relSolicitada.codigoUsado,
+                            codigoUsado = solicitada.codigoUsado,
                             onCrearNegocio = onCrearNegocio,
                             onCerrarSesion = { mostrarConfirmarCierre = true },
                             onCancelarSolicitud = {
-                                val negId = relSolicitada.negocioId
+                                val negId = solicitada.negocioId
                                 val uidActual = sesionActual?.id ?: return@PantallaEsperandoAceptacion
                                 scope.launch {
                                     RelacionCuentaNegocioRepository().salirDelNegocio(negId).onSuccess { res ->
@@ -424,12 +418,13 @@ private fun HomeScreenContent(
                             }
                         )
                     }
-                    relPausada != null -> {
-                        val negNombre = misNegocios.find { it.id == relPausada.negocioId }?.nombre ?: "este negocio"
+                    com.flabs.cobrate.core.logic.EstadoHubSinNegocio.PAUSADO -> {
+                        val pausada = relPausada!!
+                        val negNombre = misNegocios.find { it.id == pausada.negocioId }?.nombre ?: "este negocio"
                         PantallaAccesoPausado(
                             negocioNombre = negNombre,
                             onVerificarEstado = {
-                                val negId = relPausada.negocioId
+                                val negId = pausada.negocioId
                                 val uidActual = sesionActual?.id ?: return@PantallaAccesoPausado
                                 scope.launch {
                                     FeedbackManager.setLoading(true, "Verificando acceso...")
@@ -455,12 +450,13 @@ private fun HomeScreenContent(
                             onSalirDelNegocio = onSalirDelNegocio
                         )
                     }
-                    relRechazada != null -> {
-                        val negNombre = misNegocios.find { it.id == relRechazada.negocioId }?.nombre ?: "este negocio"
+                    com.flabs.cobrate.core.logic.EstadoHubSinNegocio.RECHAZADA -> {
+                        val rechazada = relRechazada!!
+                        val negNombre = misNegocios.find { it.id == rechazada.negocioId }?.nombre ?: "este negocio"
                         PantallaSolicitudRechazada(
                             negocioNombre = negNombre,
                             onEntendido = {
-                                val negId = relRechazada.negocioId
+                                val negId = rechazada.negocioId
                                 val uidActual = sesionActual?.id ?: return@PantallaSolicitudRechazada
                                 scope.launch {
                                     RelacionCuentaNegocioRepository().salirDelNegocio(negId).onSuccess {
@@ -474,7 +470,7 @@ private fun HomeScreenContent(
                             }
                         )
                     }
-                    else -> {
+                    com.flabs.cobrate.core.logic.EstadoHubSinNegocio.EMPEZAR -> {
                         EmpezarScreen(
                             onCrearNegocio = onCrearNegocio,
                             onValidarCodigo = { invitacion ->

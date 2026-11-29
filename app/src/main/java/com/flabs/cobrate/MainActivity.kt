@@ -255,12 +255,26 @@ fun CobrateApp() {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val rutaActual = backStackEntry?.destination?.route
 
+    val rolActivo by negocioViewModel.rolActivo.collectAsState()
+    val rolEfectivo by negocioViewModel.rolEfectivo.collectAsState()
+    val estadoAcceso by negocioViewModel.estadoAcceso.collectAsState()
+    val negocioSeleccionadoId by negocioViewModel.negocioSeleccionadoId.collectAsState()
+    val negocioExpulsado by negocioViewModel.negocioExpulsado.collectAsState()
+    val misNegocios by negocioViewModel.misNegocios.collectAsState()
+    val negociosElegibles by negocioViewModel.negociosElegibles.collectAsState()
+    val estadoSync by CuentaStore.estadoSincronizacion.collectAsState()
+    val negociosStoreListo by NegocioStore.listo.collectAsState()
+    val relacionesStoreListo by RelacionCuentaNegocioStore.listo.collectAsState()
+    val negocioSeleccionado = remember(negocioSeleccionadoId, misNegocios) { misNegocios.find { it.id == negocioSeleccionadoId } }
+    val esDuenoReal = negocioSeleccionado != null && sesionActual != null && negocioSeleccionado.dueñoCuentaId == sesionActual?.id
+
     // Timeout de seguridad para evitar congelamiento infinito en Arranque (CAPA 56)
-    LaunchedEffect(rutaActual) {
+    LaunchedEffect(rutaActual, com.flabs.cobrate.features.auth.RecuperacionEnCurso.activa.collectAsState().value) {
         if (rutaActual == Routes.ARRANQUE) {
             delay(8000L)
             if (navController.currentBackStackEntry?.destination?.route == Routes.ARRANQUE) {
                 val sesion = CuentaStore.sesionActual.value
+                if (sesion != null && com.flabs.cobrate.features.auth.RecuperacionEnCurso.activa.value) return@LaunchedEffect
                 LogSeguro.w("TokeArranque", "Timeout de 8s en Arranque. Forzando navegación a ${if (sesion != null) "INICIO" else "BIENVENIDA"}")
                 val destino = if (sesion != null) Routes.INICIO else Routes.BIENVENIDA
                 navController.navigate(destino) {
@@ -271,13 +285,19 @@ fun CobrateApp() {
         }
     }
 
-    // Lógica de navegación global basada en el estado de la sesión (CAPA 19 & CAPA 54).
+    // Lógica de navegación global basada en sesión + carga real de negocios/relaciones (CAPA 19, 54 & CAPA 70 P7).
     val recuperandoClave by com.flabs.cobrate.features.auth.RecuperacionEnCurso.activa.collectAsState()
-    LaunchedEffect(sesionActual, estaInicializando, rutaActual == Routes.ARRANQUE, recuperandoClave) {
-        if (estaInicializando) return@LaunchedEffect
-        // Cambiando la contraseña: la sesión ya existe, pero se termina ese paso antes de entrar.
-        if (recuperandoClave && sesionActual != null) return@LaunchedEffect
-
+    LaunchedEffect(
+        sesionActual,
+        estaInicializando,
+        rutaActual == Routes.ARRANQUE,
+        recuperandoClave,
+        negociosStoreListo,
+        relacionesStoreListo,
+        estadoSync,
+        negocioSeleccionadoId,
+        negociosElegibles.isNotEmpty(),
+    ) {
         val intent = (navController.context as? Activity)?.intent
         val routeExtra = intent?.getStringExtra("route")
 
@@ -288,9 +308,31 @@ fun CobrateApp() {
                 currentRoute == Routes.ARRANQUE ||
                 currentRoute == null
 
-        when {
-            sesionActual != null -> {
-                // Navegamos al hub central (INICIO) limpiando completamente la pila (CAPA 54).
+        val decision = com.flabs.cobrate.core.logic.EstadoArranque.evaluarRutaInicial(
+            estaInicializandoAuth = estaInicializando,
+            recuperandoClave = recuperandoClave,
+            sesionActiva = sesionActual != null,
+            negociosStoreListo = negociosStoreListo,
+            relacionesStoreListo = relacionesStoreListo,
+            estadoSync = estadoSync,
+            negocioActivoId = negocioSeleccionadoId,
+            hayNegociosElegibles = negociosElegibles.isNotEmpty(),
+        )
+
+        when (decision) {
+            com.flabs.cobrate.core.logic.DecisionArranque.PERMANECER_EN_ARRANQUE -> {
+                if (!estaInicializando && sesionActual != null && !recuperandoClave &&
+                    (currentRoute == Routes.LOGIN || currentRoute?.startsWith(Routes.LOGIN) == true || currentRoute == Routes.BIENVENIDA)
+                ) {
+                    com.flabs.cobrate.core.logic.FeedbackManager.setLoading(false)
+                    navController.navigate(Routes.ARRANQUE) {
+                        popUpTo(0) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
+            }
+            com.flabs.cobrate.core.logic.DecisionArranque.IR_A_INICIO -> {
+                com.flabs.cobrate.core.logic.FeedbackManager.setLoading(false)
                 if (esRutaLoginOrAuth) {
                     navController.navigate(Routes.INICIO) {
                         popUpTo(0) { inclusive = true }
@@ -304,25 +346,16 @@ fun CobrateApp() {
                     }
                 }
             }
-            // Al cerrar sesión o si no hay sesión activa en ARRANQUE/pantalla autenticada,
-            // navegamos a BIENVENIDA limpiando todo el backstack.
-            !esRutaLoginOrAuth || currentRoute == Routes.ARRANQUE -> {
-                navController.navigate(Routes.BIENVENIDA) {
-                    popUpTo(0) { inclusive = true }
-                    launchSingleTop = true
+            com.flabs.cobrate.core.logic.DecisionArranque.IR_A_BIENVENIDA -> {
+                if (!esRutaLoginOrAuth || currentRoute == Routes.ARRANQUE) {
+                    navController.navigate(Routes.BIENVENIDA) {
+                        popUpTo(0) { inclusive = true }
+                        launchSingleTop = true
+                    }
                 }
             }
         }
     }
-
-    val rolActivo by negocioViewModel.rolActivo.collectAsState()
-    val rolEfectivo by negocioViewModel.rolEfectivo.collectAsState()
-    val estadoAcceso by negocioViewModel.estadoAcceso.collectAsState()
-    val negocioSeleccionadoId by negocioViewModel.negocioSeleccionadoId.collectAsState()
-    val negocioExpulsado by negocioViewModel.negocioExpulsado.collectAsState()
-    val misNegocios by negocioViewModel.misNegocios.collectAsState()
-    val negocioSeleccionado = remember(negocioSeleccionadoId, misNegocios) { misNegocios.find { it.id == negocioSeleccionadoId } }
-    val esDuenoReal = negocioSeleccionado != null && sesionActual != null && negocioSeleccionado.dueñoCuentaId == sesionActual?.id
 
     val context = LocalContext.current
     val estadoOperativoEncendido by EstadoOperativoStore.encendido.collectAsState()

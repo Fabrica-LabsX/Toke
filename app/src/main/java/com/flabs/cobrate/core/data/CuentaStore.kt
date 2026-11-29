@@ -131,6 +131,7 @@ object CuentaStore {
                             }
 
                             LogSeguro.d("CuentaStore", "[SYNC] SYNC START (UID ${uid.take(6)})")
+                            _estadoSincronizacion.value = EstadoSincronizacionRemota.SINCRONIZANDO
 
                             scope.launch {
                                 cuentaRepo.upsert(cuenta)
@@ -241,6 +242,7 @@ object CuentaStore {
             }
 
             NegocioStore.sincronizar(negocios)
+            NegocioStore.asegurarSeleccionSiFalta(cuentaId, relaciones)
 
             // 3. Configurar escuchas de Realtime para negocios donde es dueño o tiene relación activa
             val negocioIdsOwned = negocios.filter { it.dueñoCuentaId == cuentaId }.map { it.id }
