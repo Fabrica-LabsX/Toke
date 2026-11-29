@@ -41,7 +41,7 @@ fun OperacionCard(
     mostrarId: Boolean = false,
     accion: OperacionCardAccion? = null,
     asignadoPorNombre: String? = null,
-    asignacionHabilitada: Boolean = true,
+    asignacionHabilitada: Boolean = com.flabs.cobrate.features.operaciones.rememberAsignacionHabilitada(),
     onClick: (() -> Unit)? = null,
 ) {
     Card(

@@ -46,4 +46,13 @@ class ResumenHoyTest {
         assertEquals(1, r.operacionesPendientes)
         assertEquals(0, ResumenHoy.delTrabajador(ops, null, ahora, utc).numeroDeOperaciones)
     }
+
+    @Test
+    fun trabajadorConUnSoloColaborador_incluyeSinAsignarComoRecibidoSinPendientes() {
+        val r = ResumenHoy.delTrabajador(ops, "yo", ahora, utc, asignacionHabilitada = false)
+        assertEquals(15.0, r.totalDelDia, 0.001)
+        assertEquals(2, r.numeroDeOperaciones)
+        assertEquals(0, r.operacionesPendientes)
+        assertEquals(2, r.pagosRecibidos)
+    }
 }

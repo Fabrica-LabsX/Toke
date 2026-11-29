@@ -20,13 +20,17 @@ object DailySummary {
     fun numeroDeOperaciones(operaciones: List<Operacion>): Int =
         operaciones.size
 
-    /** Cantidad de operaciones pendientes (sin trabajar) — estado SIN_ASIGNAR. */
-    fun operacionesPendientes(operaciones: List<Operacion>): Int =
-        operaciones.count { it.estado == EstadoOperacion.SIN_ASIGNAR }
+    /** Cantidad de operaciones pendientes (solo cuando asignación manual está habilitada). */
+    fun operacionesPendientes(
+        operaciones: List<Operacion>,
+        asignacionHabilitada: Boolean = true,
+    ): Int = if (!asignacionHabilitada) 0 else operaciones.count { it.estado == EstadoOperacion.SIN_ASIGNAR }
 
-    /** Pagos recibidos: operaciones ya asignadas o cerradas (todo lo que no está SIN_ASIGNAR). */
-    fun pagosRecibidos(operaciones: List<Operacion>): Int =
-        operaciones.count { it.estado != EstadoOperacion.SIN_ASIGNAR }
+    /** Pagos recibidos: sin asignación habilitada todo cobro cuenta como recibido; con 2+ trabajadores, los no pendientes. */
+    fun pagosRecibidos(
+        operaciones: List<Operacion>,
+        asignacionHabilitada: Boolean = true,
+    ): Int = if (!asignacionHabilitada) operaciones.size else operaciones.count { it.estado != EstadoOperacion.SIN_ASIGNAR }
 
     /**
      * Promedio del día: total de montos entre el número de operaciones.

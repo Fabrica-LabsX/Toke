@@ -256,10 +256,14 @@ private fun HomeScreenContent(
     }
     // Los pagos por asignar solo existen con 2 o más trabajadores activos en el negocio.
     val hayPendientes = asignacionHabilitada && resumen.operacionesPendientes > 0
-    // Panel del trabajador: su último cobro (el que le asignaron o reclamó), sin importar el día.
-    val ultimoCobro = remember(operaciones, negocio, uid) {
+    // Panel del trabajador: su último cobro (asignado a él o general si no hay asignación manual), sin importar el día.
+    val ultimoCobro = remember(operaciones, negocio, uid, asignacionHabilitada) {
         operaciones
-            .filter { it.negocioId == negocio?.id && uid != null && it.trabajadorAsignadoId == uid }
+            .filter {
+                it.negocioId == negocio?.id &&
+                    uid != null &&
+                    (it.trabajadorAsignadoId == uid || (!asignacionHabilitada && it.trabajadorAsignadoId == null))
+            }
             .maxByOrNull { it.fechaHora }
     }
 

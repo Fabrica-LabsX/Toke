@@ -83,6 +83,8 @@ class FlujoCobrosYNotificacionesTest {
         assertTrue(AsignacionLogica.debeMostrarComoRecibido(historica.estado, habilitada))
         assertFalse(AsignacionLogica.esPendienteDeAsignar(historica.estado, habilitada))
         assertEquals(0, FiltroOperaciones.contarPendientes(listOf(historica), habilitada))
+        assertEquals(0, com.flabs.cobrate.core.logic.DailySummary.operacionesPendientes(listOf(historica), habilitada))
+        assertEquals(1, com.flabs.cobrate.core.logic.DailySummary.pagosRecibidos(listOf(historica), habilitada))
 
         val resumen = ResumenHoy.delNegocio(listOf(historica), System.currentTimeMillis(), asignacionHabilitada = habilitada)
         assertEquals(0, resumen.operacionesPendientes)

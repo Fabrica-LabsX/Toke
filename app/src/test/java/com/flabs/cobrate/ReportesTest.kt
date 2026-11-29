@@ -84,6 +84,33 @@ class ReportesTest {
     }
 
     @Test
+    fun sinAsignacionHabilitada_exportaSinAsignarComoRecibido() {
+        val opSinAsignar = Operacion(
+            id = "sa-1",
+            negocioId = "n",
+            metodoPago = TipoMetodoCobro.YAPE,
+            monto = 18.0,
+            estado = EstadoOperacion.SIN_ASIGNAR,
+            origen = OrigenOperacion.Detectada("e"),
+            fechaHora = ms(2026, 11, 6, 9),
+        )
+        val filas = ReportesLogica.filasExportacion(
+            operaciones = listOf(opSinAsignar),
+            nombres = emptyMap(),
+            zona = utc,
+            asignacionHabilitada = false,
+        )
+        val filaOperacion = filas[1].map {
+            when (it) {
+                is com.flabs.cobrate.features.reportes.Celda.Texto -> it.valor
+                else -> ""
+            }
+        }
+        assertEquals("—", filaOperacion[4])
+        assertEquals("Recibido", filaOperacion[5])
+    }
+
+    @Test
     fun escapaCaracteresDeXmlYNombraColumnas() {
         assertEquals("A &amp; B &lt;c&gt;", XlsxWriter.escapar("A & B <c>"))
         assertEquals("A", XlsxWriter.columna(0))

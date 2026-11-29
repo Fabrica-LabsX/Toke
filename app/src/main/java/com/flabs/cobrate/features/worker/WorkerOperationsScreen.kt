@@ -25,10 +25,16 @@ fun WorkerOperationsScreen(
     val operaciones by workerViewModel.operaciones.collectAsState()
     val identidad by workerViewModel.identidadTrabajador.collectAsState()
     val esRelacionActiva by workerViewModel.esRelacionActiva.collectAsState()
+    val asignacionHabilitada = com.flabs.cobrate.features.operaciones.rememberAsignacionHabilitada()
 
-    val operacionesVisibles = remember(operaciones, identidad, esRelacionActiva) {
+    val operacionesVisibles = remember(operaciones, identidad, esRelacionActiva, asignacionHabilitada) {
         if (!esRelacionActiva) emptyList()
-        else operaciones.filter { it.trabajadorAsignadoId == identidad || it.estado == EstadoOperacion.SIN_ASIGNAR || it.estado == EstadoOperacion.CONFIRMADA }
+        else operaciones.filter {
+            it.trabajadorAsignadoId == identidad ||
+                it.estado == EstadoOperacion.SIN_ASIGNAR ||
+                it.estado == EstadoOperacion.CONFIRMADA ||
+                !asignacionHabilitada
+        }
     }
 
     OperacionesScreen(

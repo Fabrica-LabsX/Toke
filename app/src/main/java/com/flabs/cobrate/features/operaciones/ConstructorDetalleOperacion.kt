@@ -58,7 +58,7 @@ object ConstructorDetalleOperacion {
             add(FilaDetalle(IconoFila.PAGADOR, "Pagador", nombrePagador(operacion.pagador ?: tituloNotificacion)))
             // Solo se muestra el trabajador si la operación tiene uno asignado y el negocio
             // tiene más de un trabajador activo.
-            if (operacion.trabajadorAsignadoId != null && trabajadoresActivos > 1) {
+            if (operacion.trabajadorAsignadoId != null && asignacionHabilitada && trabajadoresActivos > 1) {
                 add(
                     FilaDetalle(
                         IconoFila.TRABAJADOR,

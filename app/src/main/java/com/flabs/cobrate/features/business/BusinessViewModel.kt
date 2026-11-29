@@ -167,17 +167,30 @@ class BusinessViewModel : ViewModel() {
         if (negId == null) emptyList() else allOps.filter { it.negocioId == negId && it.fechaHora >= desde }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    // Resumen del día calculado a partir de las operaciones del negocio activo (C9).
-    val resumenDelDia: StateFlow<ResumenDelDia> = operaciones
-        .map { ops ->
-            ResumenDelDia(
-                totalDelDia = DailySummary.totalDelDia(ops),
-                numeroDeOperaciones = DailySummary.numeroDeOperaciones(ops),
-                operacionesPendientes = DailySummary.operacionesPendientes(ops),
-                promedioDelDia = DailySummary.promedioDelDia(ops),
-                pagosRecibidos = DailySummary.pagosRecibidos(ops)
-            )
+    // Resumen del día calculado a partir de las operaciones del negocio activo (C9 + CAPA 67 P4).
+    val resumenDelDia: StateFlow<ResumenDelDia> = combine(
+        operaciones,
+        negocioActualId,
+        RelacionCuentaNegocioStore.relaciones,
+        com.flabs.cobrate.features.planes.PlanStore.estado,
+        com.flabs.cobrate.features.operaciones.AsignacionPreferencia.negociosApagados,
+    ) { ops, negId, relacionesTodas, plan, apagados ->
+        val localesActivos = if (negId == null) 0 else relacionesTodas.count {
+            it.negocioId == negId && it.rol == RolCuentaNegocio.TRABAJADOR && it.estado == EstadoRelacion.ACTIVA
         }
+        val asignacionHabilitada = negId != null && com.flabs.cobrate.features.operaciones.AsignacionLogica.habilitada(
+            localesActivos = localesActivos,
+            servidor = plan?.trabajadoresActivos,
+            activadaPorElDueno = negId !in apagados,
+        )
+        ResumenDelDia(
+            totalDelDia = DailySummary.totalDelDia(ops),
+            numeroDeOperaciones = DailySummary.numeroDeOperaciones(ops),
+            operacionesPendientes = DailySummary.operacionesPendientes(ops, asignacionHabilitada),
+            promedioDelDia = DailySummary.promedioDelDia(ops),
+            pagosRecibidos = DailySummary.pagosRecibidos(ops, asignacionHabilitada),
+        )
+    }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),

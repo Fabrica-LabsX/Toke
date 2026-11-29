@@ -55,8 +55,10 @@ fun EncuentraMiPedidoScreen(
     val monto = montoTexto.toDoubleOrNull()
 
     val todasLasOperaciones by viewModel.operaciones.collectAsState()
-    val operacionesSinAsignar = remember(todasLasOperaciones) {
-        todasLasOperaciones.filter { it.estado == EstadoOperacion.SIN_ASIGNAR }
+    val asignacionHabilitada = com.flabs.cobrate.features.operaciones.rememberAsignacionHabilitada()
+    val operacionesSinAsignar = remember(todasLasOperaciones, asignacionHabilitada) {
+        if (!asignacionHabilitada) emptyList()
+        else todasLasOperaciones.filter { it.estado == EstadoOperacion.SIN_ASIGNAR }
     }
     val candidatas = remember(monto, operacionesSinAsignar) {
         viewModel.buscarCandidatas(monto, operacionesSinAsignar)
@@ -108,6 +110,7 @@ fun EncuentraMiPedidoScreen(
                 items(candidatas, key = { it.id }) { operacion ->
                     OperacionCard(
                         operacion = operacion,
+                        asignacionHabilitada = asignacionHabilitada,
                         accion = OperacionCardAccion(
                             etiqueta = "Asignarme",
                             onClick = { viewModel.reclamarOperacion(operacion.id) }

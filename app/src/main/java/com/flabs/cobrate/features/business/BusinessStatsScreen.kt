@@ -81,6 +81,7 @@ fun BusinessStatsScreen(
     var periodo by remember { mutableStateOf(PeriodoReporte.DIA) }
     var elegirParaExportar by remember { mutableStateOf(false) }
     val planEstado by PlanStore.estado.collectAsState()
+    val asignacionHabilitada = com.flabs.cobrate.features.operaciones.rememberAsignacionHabilitada()
     val esPro = planEstado?.plan == Plan.PRO
     var verActivacion by remember { mutableStateOf(false) }
     // En Free solo se ve el día; el resto lleva al aviso del plan Pro.
@@ -199,7 +200,13 @@ fun BusinessStatsScreen(
                     onIrAPlanes()
                 } else {
                     scope.launch {
-                        ReportesAcciones.exportarExcel(context, operaciones, nombres, elegido)
+                        ReportesAcciones.exportarExcel(
+                            context,
+                            operaciones,
+                            nombres,
+                            elegido,
+                            asignacionHabilitada = asignacionHabilitada,
+                        )
                         com.flabs.cobrate.features.reportes.ExportQuotaStore.registrarExportacion(esPro)
                     }
                 }

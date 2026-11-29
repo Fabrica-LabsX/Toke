@@ -44,7 +44,13 @@ object ResumenHoy {
         asignacionHabilitada: Boolean = true,
     ): ResumenDelDia {
         val hoy = ReportesLogica.filtrar(operaciones, PeriodoReporte.DIA, ahora, zona)
-        val mios = hoy.filter { it.trabajadorAsignadoId != null && it.trabajadorAsignadoId == miCuentaId }
+        val mios = if (miCuentaId == null) {
+            emptyList()
+        } else {
+            hoy.filter {
+                it.trabajadorAsignadoId == miCuentaId || (!asignacionHabilitada && it.trabajadorAsignadoId == null)
+            }
+        }
         val total = mios.sumOf { it.monto }
         return ResumenDelDia(
             totalDelDia = total,

@@ -80,19 +80,22 @@ object ReportesLogica {
         operaciones: List<Operacion>,
         nombres: Map<String, String>,
         zona: TimeZone = TimeZone.getDefault(),
+        asignacionHabilitada: Boolean = true,
     ): List<List<Celda>> {
         val fecha = SimpleDateFormat("dd/MM/yyyy", Locale.forLanguageTag("es-PE")).apply { timeZone = zona }
         val hora = SimpleDateFormat("HH:mm", Locale.forLanguageTag("es-PE")).apply { timeZone = zona }
         val encabezado = listOf("Fecha", "Hora", "Billetera", "Monto (S/)", "Trabajador", "Estado").map { Celda.Encabezado(it) }
         val filas = operaciones.sortedBy { it.fechaHora }.map { op ->
             val d = Date(op.fechaHora)
+            val trabajadorCelda = op.trabajadorAsignadoId?.let { nombres[it] }
+                ?: if (asignacionHabilitada) "Sin asignar" else "—"
             listOf(
                 Celda.Texto(fecha.format(d)),
                 Celda.Texto(hora.format(d)),
                 Celda.Texto(nombreBilletera(op.metodoPago)),
                 Celda.Numero(op.monto),
-                Celda.Texto(op.trabajadorAsignadoId?.let { nombres[it] } ?: "Sin asignar"),
-                Celda.Texto(nombreEstado(op.estado)),
+                Celda.Texto(trabajadorCelda),
+                Celda.Texto(nombreEstado(op.estado, asignacionHabilitada)),
             )
         }
         val total = listOf(
@@ -110,8 +113,8 @@ object ReportesLogica {
     private fun nombreBilletera(m: TipoMetodoCobro?): String =
         m?.name?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "Otro"
 
-    private fun nombreEstado(e: EstadoOperacion): String = when (e) {
-        EstadoOperacion.SIN_ASIGNAR -> "Pendiente"
+    private fun nombreEstado(e: EstadoOperacion, asignacionHabilitada: Boolean = true): String = when (e) {
+        EstadoOperacion.SIN_ASIGNAR -> if (asignacionHabilitada) "Pendiente" else "Recibido"
         EstadoOperacion.ASIGNADA -> "Asignado"
         EstadoOperacion.CONFIRMADA -> "Confirmado"
         EstadoOperacion.CERRADA -> "Cerrado"

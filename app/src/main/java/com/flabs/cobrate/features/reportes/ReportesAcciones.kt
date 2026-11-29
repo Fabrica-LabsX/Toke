@@ -21,6 +21,7 @@ object ReportesAcciones {
         operaciones: List<Operacion>,
         nombresTrabajadores: Map<String, String>,
         periodo: PeriodoReporte,
+        asignacionHabilitada: Boolean = true,
     ) {
         val ahora = System.currentTimeMillis()
         val delPeriodo = ReportesLogica.filtrar(operaciones, periodo, ahora)
@@ -32,7 +33,12 @@ object ReportesAcciones {
             val archivo = withContext(Dispatchers.IO) {
                 val carpeta = File(context.cacheDir, "reportes").apply { mkdirs() }
                 File(carpeta, ReportesLogica.nombreArchivo(periodo, ahora)).also { f ->
-                    f.outputStream().use { XlsxWriter.escribir(ReportesLogica.filasExportacion(delPeriodo, nombresTrabajadores), it) }
+                    f.outputStream().use {
+                        XlsxWriter.escribir(
+                            ReportesLogica.filasExportacion(delPeriodo, nombresTrabajadores, asignacionHabilitada = asignacionHabilitada),
+                            it
+                        )
+                    }
                 }
             }
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", archivo)
