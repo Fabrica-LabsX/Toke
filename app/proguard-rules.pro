@@ -6,6 +6,11 @@
 -keepclasseswithmembers class com.flabs.cobrate.** { kotlinx.serialization.KSerializer serializer(...); }
 -dontwarn org.slf4j.**
 
+# WorkManager y Room (instanciación por reflexión en release con R8)
+-keep class * extends androidx.room.RoomDatabase { public <init>(); }
+-keep class androidx.work.impl.WorkDatabase_Impl { public <init>(); }
+-keep class * extends androidx.work.ListenableWorker { public <init>(android.content.Context, androidx.work.WorkerParameters); }
+
 # Versión pública: los Log.v/d/i desaparecen del código final (el código ya usa LogSeguro, que apaga d fuera de depuración).
 -assumenosideeffects class android.util.Log {
     public static int v(...);
