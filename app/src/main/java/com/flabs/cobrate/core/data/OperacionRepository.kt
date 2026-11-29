@@ -365,8 +365,9 @@ internal open class OperacionRepository(
         @SerialName("origen_evento_id") val origenEventoId: String?,
         @SerialName("fecha_hora") val fechaHora: Long,
         @SerialName("fecha_creacion") val fechaCreacion: Long? = null,
-        // Columna existente: guarda el nombre del pagador que mostró la billetera.
-        @SerialName("notif_snapshot_titulo") val pagador: String? = null
+        @SerialName("notif_snapshot_titulo") val notifSnapshotTitulo: String? = null,
+        @SerialName("notif_snapshot_texto") val notifSnapshotTexto: String? = null,
+        @SerialName("notif_snapshot_app") val notifSnapshotApp: String? = null
     )
 
     @Serializable
@@ -405,7 +406,9 @@ private fun Operacion.toDto(fechaCreacion: Long? = null) = OperacionRepository.O
     origenEventoId = (origen as? OrigenOperacion.Detectada)?.eventoId,
     fechaHora = fechaHora,
     fechaCreacion = fechaCreacion ?: this.fechaCreacion,
-    pagador = pagador
+    notifSnapshotTitulo = notifSnapshotTitulo ?: pagador,
+    notifSnapshotTexto = notifSnapshotTexto,
+    notifSnapshotApp = notifSnapshotApp
 )
 
 private fun CambioDeEstado.toDto(operacionId: String) = OperacionRepository.CambioDeEstadoDto(
@@ -425,8 +428,14 @@ private fun OperacionRepository.OperacionDto.toDomain(historial: List<OperacionR
     origen = OrigenOperacion.Detectada(origenEventoId ?: ""),
     fechaHora = fechaHora,
     historial = historial.map { it.toDomain() }.sortedBy { it.timestamp },
-    pagador = pagador,
-    fechaCreacion = fechaCreacion
+    pagador = com.flabs.cobrate.core.logic.PagadorExtractor.resolverPagadorDesdeSnapshot(
+        notifSnapshotTitulo,
+        notifSnapshotTexto
+    ),
+    fechaCreacion = fechaCreacion,
+    notifSnapshotTitulo = notifSnapshotTitulo,
+    notifSnapshotTexto = notifSnapshotTexto,
+    notifSnapshotApp = notifSnapshotApp
 )
 
 private fun OperacionRepository.CambioDeEstadoDto.toDomain() = CambioDeEstado(

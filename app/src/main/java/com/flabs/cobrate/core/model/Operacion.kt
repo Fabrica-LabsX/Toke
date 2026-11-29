@@ -28,7 +28,11 @@ data class Operacion(
     // Nombre de quien pagó, tal como lo muestra la billetera (puede venir censurado: "Juan P*").
     val pagador: String? = null,
     // Marca de creación en servidor (epoch ms) para filtrar avisos antiguos (P2).
-    val fechaCreacion: Long? = null
+    val fechaCreacion: Long? = null,
+    // Snapshot original de la notificación detectada (P3).
+    val notifSnapshotTitulo: String? = null,
+    val notifSnapshotTexto: String? = null,
+    val notifSnapshotApp: String? = null
 )
 
 /** Estados posibles de una operación de cobro. */

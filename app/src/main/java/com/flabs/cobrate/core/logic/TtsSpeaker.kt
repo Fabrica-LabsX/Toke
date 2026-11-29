@@ -13,16 +13,9 @@ import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 
 /**
- * Hablador de voz (CAPA 14): envuelve [TextToSpeech] de Android en una clase
- * simple SIN dependencia de ViewModel, para poder usarla tanto desde la UI
- * (vía [AndroidTtsVoiceEngine]) como desde un [android.app.Service]
- * (p. ej. [com.flabs.cobrate.services.TokeNotificationListenerService]), que
- * no pueden instanciar ViewModels fuera de su ciclo de vida.
- *
- * Recibe un [Context] en el constructor (el llamador decide si usa
- * applicationContext). El [TextToSpeech] se inicializa de forma asíncrona (su
- * callback NO bloquea); la disponibilidad real queda expuesta en
- * [disponible].
+ * Hablador de voz (CAPA 14 + CAPA 66 P3): envuelve [TextToSpeech] de Android sin depender de ViewModel.
+ * Si recibe una frase antes de terminar la inicialización asíncrona del motor TTS, la encola y la
+ * reproduce inmediatamente al estar listo.
  */
 class TtsSpeaker(context: Context) {
 
@@ -34,22 +27,38 @@ class TtsSpeaker(context: Context) {
     /** ¿Hay una frase en reproducción? */
     val hablando: StateFlow<Boolean> = _hablando
 
+    private val lock = Any()
     private var tts: TextToSpeech? = null
+    private var textoPendiente: String? = null
+    private var velocidadPendiente: Float = 1.0f
 
     init {
         tts = TextToSpeech(context.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                val engine = tts ?: return@TextToSpeech
-                val resultado = engine.setLanguage(Locale.getDefault())
-                // LANG_MISSING_DATA / LANG_NOT_SUPPORTED no bloquean la
-                // reproducción: no se marcan como no disponible, solo se
-                // informa el estado real.
-                _hablando.value = false
-                _disponible.value =
-                    resultado != TextToSpeech.LANG_MISSING_DATA &&
-                    resultado != TextToSpeech.LANG_NOT_SUPPORTED
+                val pendiente = synchronized(lock) {
+                    val engine = tts ?: return@synchronized null
+                    val resultado = engine.setLanguage(Locale.getDefault())
+                    _hablando.value = false
+                    val listo = resultado != TextToSpeech.LANG_MISSING_DATA &&
+                        resultado != TextToSpeech.LANG_NOT_SUPPORTED
+                    _disponible.value = listo
+                    if (listo) {
+                        val txt = textoPendiente
+                        val vel = velocidadPendiente
+                        textoPendiente = null
+                        if (txt != null) txt to vel else null
+                    } else {
+                        null
+                    }
+                }
+                if (pendiente != null) {
+                    hablarEnEngine(pendiente.first, pendiente.second)
+                }
             } else {
-                _disponible.value = false
+                synchronized(lock) {
+                    _disponible.value = false
+                    textoPendiente = null
+                }
             }
         }
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -70,20 +79,28 @@ class TtsSpeaker(context: Context) {
 
     /**
      * Reproduce [texto] en voz alta a la [velocidad] indicada.
-     *
-     * Usa la voz seleccionada en [ConfiguracionDeVozStore] si hay una que no
-     * sea la del sistema por defecto. No hace nada si el TTS no está listo
-     * (en ese caso la llamada se ignora silenciosamente, igual que en la UI).
-     *
-     * @param velocidad velocidad de habla (1.0f = normal).
+     * Si el motor TTS todavía está inicializándose, guarda la frase para decirla apenas esté listo.
      */
     fun hablar(texto: String, velocidad: Float) {
-        val engine = tts ?: return
-        if (!_disponible.value) return
+        val hablarAhora = synchronized(lock) {
+            if (tts == null) return
+            if (!_disponible.value) {
+                textoPendiente = texto
+                velocidadPendiente = velocidad
+                false
+            } else {
+                true
+            }
+        }
+        if (hablarAhora) {
+            hablarEnEngine(texto, velocidad)
+        }
+    }
 
+    private fun hablarEnEngine(texto: String, velocidad: Float) {
+        val engine = tts ?: return
         engine.setSpeechRate(ConfiguracionDeVoz.velocidadNormalizada(velocidad))
 
-        // Aplica la voz seleccionada si no es la del sistema por defecto.
         ConfiguracionDeVozStore.configuracion.value.vozSeleccionada?.let { voz ->
             val soportada = engine
                 .voices
@@ -98,8 +115,12 @@ class TtsSpeaker(context: Context) {
 
     /** Libera los recursos del TTS (detiene y apaga el motor). */
     fun liberar() {
-        tts?.stop()
-        tts?.shutdown()
-        tts = null
+        synchronized(lock) {
+            textoPendiente = null
+            _disponible.value = false
+            tts?.stop()
+            tts?.shutdown()
+            tts = null
+        }
     }
 }

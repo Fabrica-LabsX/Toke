@@ -59,6 +59,9 @@ data class OperacionLocalDto(
     val historial: List<CambioDeEstadoLocalDto> = emptyList(),
     val pagador: String? = null,
     val fechaCreacion: Long? = null,
+    val notifSnapshotTitulo: String? = null,
+    val notifSnapshotTexto: String? = null,
+    val notifSnapshotApp: String? = null,
     val ownerId: String? = null, // Solo usado por OperacionPendienteStore
     val estadoSincronizacion: String = "ESPERANDO_RED" // Usado por OperacionPendienteStore
 )

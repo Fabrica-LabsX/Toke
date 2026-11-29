@@ -32,6 +32,22 @@ object PagadorExtractor {
 
     private val prefijos = Regex("""^[¡!\s]*(yape|plin|lukita|bim|tunki|agora)\s*[!¡:.\-]*\s*""", RegexOption.IGNORE_CASE)
 
+    private val titulosGenericos = setOf(
+        "yape", "yape!", "plin", "plin!",
+        "confirmación de pago", "confirmacion de pago",
+        "pago recibido", "nuevo pago", "nuevo pago recibido",
+        "bcp", "interbank", "bbva", "scotiabank", "lukita", "tunki", "bim"
+    )
+
+    fun resolverPagadorDesdeSnapshot(titulo: String?, texto: String?): String? {
+        extraer(titulo, texto)?.let { return it }
+        if (texto.isNullOrBlank() && !titulo.isNullOrBlank()) {
+            val limpio = titulo.trim()
+            if (limpio.lowercase() !in titulosGenericos) return limpio
+        }
+        return null
+    }
+
     fun extraer(titulo: String?, texto: String?): String? {
         val cuerpo = texto.orEmpty().trim()
         val intentos = listOf(cuerpo, "${titulo.orEmpty().trim()} $cuerpo".trim())

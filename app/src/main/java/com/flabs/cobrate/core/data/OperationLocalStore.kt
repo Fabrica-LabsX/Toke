@@ -76,7 +76,10 @@ private fun Operacion.aDto(): OperacionLocalDto =
         fechaHora = fechaHora,
         historial = historial.map { it.aDto() },
         pagador = pagador,
-        fechaCreacion = fechaCreacion
+        fechaCreacion = fechaCreacion,
+        notifSnapshotTitulo = notifSnapshotTitulo,
+        notifSnapshotTexto = notifSnapshotTexto,
+        notifSnapshotApp = notifSnapshotApp
     )
 
 /** Representa el [OrigenOperacion] como un tag para persistencia. */
@@ -104,7 +107,10 @@ private fun OperacionLocalDto.aModelo(): Operacion? {
         fechaHora = fechaHora,
         historial = historial.map { it.aModelo() },
         pagador = pagador,
-        fechaCreacion = fechaCreacion
+        fechaCreacion = fechaCreacion,
+        notifSnapshotTitulo = notifSnapshotTitulo,
+        notifSnapshotTexto = notifSnapshotTexto,
+        notifSnapshotApp = notifSnapshotApp
     )
 }
 

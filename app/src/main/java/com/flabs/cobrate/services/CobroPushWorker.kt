@@ -45,6 +45,8 @@ class CobroPushWorker(
         RelacionCuentaNegocioStore.init(applicationContext)
         InMemoryOperationStore.init(applicationContext)
         ConfiguracionDeVozStore.init(applicationContext)
+        ConfiguracionDeVozStore.asegurarCargado(applicationContext)
+        com.flabs.cobrate.features.operaciones.AsignacionPreferencia.init(applicationContext)
         PlanStore.init(applicationContext)
         RegistroAvisos.init(applicationContext)
         RegistroAvisos.asegurarCargado(applicationContext)
@@ -133,6 +135,7 @@ class CobroPushWorker(
 
         LogSeguro.d(TAG, "Operación $opTag recuperada (estado=${operacion.estado})")
         InMemoryOperationStore.aplicarCambioRemotoRealtime(operacion)
+        PlanStore.refrescar(operacion.negocioId)
 
         val resNotif = OperationNotifier.notificar(applicationContext, operacion, esEventoEnVivo = true)
         if (resNotif != ResultadoNotificacion.MOSTRADA && resNotif != ResultadoNotificacion.DUPLICADO) {

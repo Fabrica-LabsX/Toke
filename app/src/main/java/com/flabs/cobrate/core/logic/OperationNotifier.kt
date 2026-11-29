@@ -133,17 +133,29 @@ object OperationNotifier {
         val modoCauteloso = ConfiguracionDeVozStore.configuracion.value.modo == ModoVoz.CAUTELOSO ||
             !PlanLogica.puedeVozBasica(PlanStore.plan)
 
-        val contenido = if (operacion.estado == EstadoOperacion.ASIGNADA) {
-            NotificacionesInternas.notificacionPagoAsignado(monto, modoCauteloso)
-        } else {
-            NotificacionesInternas.notificacionPagoSinAsignar(monto, modoCauteloso)
+        com.flabs.cobrate.features.operaciones.AsignacionPreferencia.init(context)
+        val trabajadoresLocalesActivos = RelacionCuentaNegocioStore.relaciones.value.count {
+            it.negocioId == operacion.negocioId &&
+                it.rol == com.flabs.cobrate.core.model.RolCuentaNegocio.TRABAJADOR &&
+                it.estado == EstadoRelacion.ACTIVA
         }
+        val asignacionHabilitada = com.flabs.cobrate.features.operaciones.AsignacionLogica.habilitada(
+            localesActivos = trabajadoresLocalesActivos,
+            servidor = PlanStore.estado.value?.trabajadoresActivos,
+            activadaPorElDueno = com.flabs.cobrate.features.operaciones.AsignacionPreferencia.activada(operacion.negocioId),
+        )
+
+        val contenido = NotificacionesInternas.notificacionCobro(
+            operacion = operacion,
+            modoCauteloso = modoCauteloso,
+            asignacionHabilitada = asignacionHabilitada
+        )
 
         AndroidNotifier.mostrarCobro(context, contenido.titulo, contenido.texto, operacion.id)
         RegistroAvisos.marcarCompletado(operacion.id)
         LogSeguro.d(TAG, "Notificación publicada en Android ($opTag, estado=${operacion.estado})")
 
-        // Voz y Vibración (CAPA 14+)
+        // Voz y Vibración (CAPA 14+ / CAPA 66 P3)
         val configGuardada = ConfiguracionDeVozStore.configuracion.value
         val config = if (PlanLogica.puedeVozBasica(PlanStore.plan)) configGuardada
         else configGuardada.copy(modo = ModoVoz.CAUTELOSO)
@@ -153,7 +165,17 @@ object OperationNotifier {
 
         if (config.activada) {
             val billetera = operacion.metodoPago?.name?.lowercase()?.replaceFirstChar { it.uppercase() }
-            val frase = VoicePhraseBuilder.construirFrase(config, monto, billetera = billetera)
+            val cliente = operacion.pagador
+                ?: PagadorExtractor.resolverPagadorDesdeSnapshot(
+                    operacion.notifSnapshotTitulo,
+                    operacion.notifSnapshotTexto
+                )
+            val frase = VoicePhraseBuilder.construirFrase(
+                config = config,
+                monto = monto,
+                cliente = cliente,
+                billetera = billetera
+            )
             obtenerSpeaker(context).hablar(frase, config.velocidad)
         }
 

@@ -49,6 +49,7 @@ class TokeMessagingService : FirebaseMessagingService() {
         NegocioStore.init(this)
         RelacionCuentaNegocioStore.init(this)
         RegistroAvisos.init(this)
+        com.flabs.cobrate.core.data.ConfiguracionDeVozStore.init(this)
     }
 
     override fun onNewToken(token: String) {

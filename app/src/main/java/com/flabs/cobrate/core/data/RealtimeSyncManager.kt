@@ -440,7 +440,15 @@ internal object RealtimeSyncManager {
         val eventoId = record["origen_evento_id"]?.jsonPrimitive?.contentOrNull
             ?: (baseLocal?.origen as? OrigenOperacion.Detectada)?.eventoId
             ?: ""
-        val pagador = record["notif_snapshot_titulo"]?.jsonPrimitive?.contentOrNull ?: baseLocal?.pagador
+        val snapshotTitulo = record["notif_snapshot_titulo"]?.jsonPrimitive?.contentOrNull
+            ?: baseLocal?.notifSnapshotTitulo
+        val snapshotTexto = record["notif_snapshot_texto"]?.jsonPrimitive?.contentOrNull
+            ?: baseLocal?.notifSnapshotTexto
+        val snapshotApp = record["notif_snapshot_app"]?.jsonPrimitive?.contentOrNull
+            ?: baseLocal?.notifSnapshotApp
+        val pagador = com.flabs.cobrate.core.logic.PagadorExtractor
+            .resolverPagadorDesdeSnapshot(snapshotTitulo, snapshotTexto)
+            ?: baseLocal?.pagador
         val fechaCreacion = record["fecha_creacion"]?.jsonPrimitive?.longOrNull ?: baseLocal?.fechaCreacion
         val historial = baseLocal?.historial ?: listOf(CambioDeEstado(fechaHora, estado))
 
@@ -457,6 +465,9 @@ internal object RealtimeSyncManager {
             historial = historial,
             pagador = pagador,
             fechaCreacion = fechaCreacion,
+            notifSnapshotTitulo = snapshotTitulo,
+            notifSnapshotTexto = snapshotTexto,
+            notifSnapshotApp = snapshotApp,
         )
     }
 

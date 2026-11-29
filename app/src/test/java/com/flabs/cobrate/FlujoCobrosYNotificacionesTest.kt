@@ -9,7 +9,9 @@ import com.flabs.cobrate.core.data.RealtimeChannelDiff
 import com.flabs.cobrate.core.data.RealtimeSyncManager
 import com.flabs.cobrate.core.logic.AndroidNotifier
 import com.flabs.cobrate.core.logic.AssignmentEngine
+import com.flabs.cobrate.core.logic.NotificacionesInternas
 import com.flabs.cobrate.core.logic.OperationNotifier
+import com.flabs.cobrate.core.logic.PagadorExtractor
 import com.flabs.cobrate.core.logic.RegistroAvisos
 import com.flabs.cobrate.core.logic.ResultadoNotificacion
 import com.flabs.cobrate.core.model.EstadoOperacion
@@ -257,5 +259,59 @@ class FlujoCobrosYNotificacionesTest {
         assertTrue(InMemoryOperationStore.esVisibleEnMirror(asignadaMia, "neg-1", "trab-1", esDuenoOAdmin = false))
         assertFalse(InMemoryOperationStore.esVisibleEnMirror(asignadaOtro, "neg-1", "trab-1", esDuenoOAdmin = false))
         assertTrue(InMemoryOperationStore.esVisibleEnMirror(asignadaOtro, "neg-1", "dueno-1", esDuenoOAdmin = true))
+    }
+
+    @Test
+    fun notificacionVisibleUsaSnapshotYapeYPrivacidadYRespetaUnTrabajadorVsDos() {
+        val record = buildJsonObject {
+            put("id", "op-yape-1")
+            put("negocio_id", "neg-x")
+            put("monto", 25.50)
+            put("estado", "ASIGNADA")
+            put("trabajador_asignado_id", "trab-1")
+            put("metodo_pago", "YAPE")
+            put("fecha_hora", 1_700_000_000_000L)
+            put("notif_snapshot_titulo", "Confirmación de Pago")
+            put("notif_snapshot_texto", "Yape! Juan P. te envió un pago por S/ 25.50")
+            put("notif_snapshot_app", "com.bcp.innovacxion.yapeapp")
+        }
+        val parseada = RealtimeSyncManager.parsearOperacionDesdeRecord(record)!!
+        assertEquals("Confirmación de Pago", parseada.notifSnapshotTitulo)
+        assertEquals("Yape! Juan P. te envió un pago por S/ 25.50", parseada.notifSnapshotTexto)
+        assertEquals("com.bcp.innovacxion.yapeapp", parseada.notifSnapshotApp)
+        assertEquals("Juan P.", parseada.pagador)
+
+        // Con 0 o 1 trabajador activo (asignacionHabilitada = false): usa título original de Yape
+        val unTrabajadorBasico = NotificacionesInternas.notificacionCobro(
+            operacion = parseada,
+            modoCauteloso = false,
+            asignacionHabilitada = false,
+        )
+        assertEquals("Confirmación de Pago", unTrabajadorBasico.titulo)
+        assertEquals("Yape! Juan P. te envió un pago por S/ 25.50", unTrabajadorBasico.texto)
+        assertFalse(unTrabajadorBasico.texto.contains("Pago confirmado", ignoreCase = true))
+
+        // Con 2+ trabajadores activos y ASIGNADA: título "Nuevo pago asignado", cuerpo original de Yape
+        val dosTrabajadoresBasico = NotificacionesInternas.notificacionCobro(
+            operacion = parseada,
+            modoCauteloso = false,
+            asignacionHabilitada = true,
+        )
+        assertEquals("Nuevo pago asignado", dosTrabajadoresBasico.titulo)
+        assertEquals("Yape! Juan P. te envió un pago por S/ 25.50", dosTrabajadoresBasico.texto)
+
+        // En modo cauteloso o sin voz básica: texto genérico sin nombre ni monto
+        val cautelosoUnTrabajador = NotificacionesInternas.notificacionCobro(
+            operacion = parseada,
+            modoCauteloso = true,
+            asignacionHabilitada = false,
+        )
+        assertEquals("Nuevo pago recibido", cautelosoUnTrabajador.titulo)
+        assertFalse(cautelosoUnTrabajador.texto.contains("Juan"))
+        assertFalse(cautelosoUnTrabajador.texto.contains("25.50"))
+        assertFalse(cautelosoUnTrabajador.texto.contains("Pago confirmado", ignoreCase = true))
+
+        // Compatibilidad con APK 1.6.0 donde notif_snapshot_titulo guardaba solo el nombre
+        assertEquals("Ana R.", PagadorExtractor.resolverPagadorDesdeSnapshot("Ana R.", null))
     }
 }

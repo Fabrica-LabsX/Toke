@@ -3,36 +3,61 @@
 
 package com.flabs.cobrate.core.logic
 
+import com.flabs.cobrate.core.model.EstadoOperacion
+import com.flabs.cobrate.core.model.Operacion
+import com.flabs.cobrate.core.model.TipoMetodoCobro
+import java.util.Locale
+
 /**
- * Constructores de contenido de notificaciones internas de TOKE (CAPA 13).
+ * Constructores de contenido de notificaciones internas de TOKE (CAPA 13 + CAPA 66 P3).
  *
- * Funciones PURAS: solo arman el título y el texto de la notificación. NADA
- * aquí dispara la notificación; eso es responsabilidad de
- * [AndroidNotifier] (capa Android/NotificationManager).
- *
- * Regla de privacidad (spec TOKE V1, sección 20): si el modo de
- * voz/notificación es CAUTELOSO no se revela el monto en el contenido de la
- * notificación de Android. La integración con voz (B2) es tarea aparte, pero
- * la notificación en sí respeta esta regla cuando se le pasa [modoCauteloso].
+ * Funciones PURAS: arman título y cuerpo respetando el snapshot original de Yape/Plin y la privacidad
+ * (ModoVoz.CAUTELOSO o plan sin voz básica ocultan pagador y monto).
  */
 object NotificacionesInternas {
 
-    /** Contenido para "pago asignado" a un trabajador. */
-    fun notificacionPagoAsignado(monto: Double, modoCauteloso: Boolean): ContenidoNotificacion {
-        val texto = if (modoCauteloso) "Pago confirmado" else "Pago confirmado: S/ ${String.format(java.util.Locale.US, "%.2f", monto)}"
-        return ContenidoNotificacion(titulo = "Nuevo pago asignado", texto = texto)
-    }
+    fun notificacionCobro(
+        operacion: Operacion,
+        modoCauteloso: Boolean,
+        asignacionHabilitada: Boolean
+    ): ContenidoNotificacion {
+        val billetera = nombreBilletera(operacion.metodoPago)
+        if (modoCauteloso) {
+            val titulo = when {
+                asignacionHabilitada && operacion.estado == EstadoOperacion.ASIGNADA -> "Nuevo pago asignado"
+                asignacionHabilitada -> "Nuevo cobro por asignar"
+                else -> "Nuevo pago recibido"
+            }
+            return ContenidoNotificacion(
+                titulo = titulo,
+                texto = "Tienes un nuevo pago registrado"
+            )
+        }
 
-    /** Contenido para "pago sin asignar" (0 o 2+ trabajadores). */
-    fun notificacionPagoSinAsignar(monto: Double, modoCauteloso: Boolean): ContenidoNotificacion {
-        val texto = if (modoCauteloso) "Pago confirmado" else "Pago confirmado: S/ ${String.format(java.util.Locale.US, "%.2f", monto)}"
-        return ContenidoNotificacion(titulo = "Pago sin asignar", texto = texto)
+        val tituloOriginal = operacion.notifSnapshotTitulo?.takeIf { it.isNotBlank() }
+        val textoOriginal = operacion.notifSnapshotTexto?.takeIf { it.isNotBlank() }
+        val titulo = if (asignacionHabilitada && operacion.estado == EstadoOperacion.ASIGNADA) {
+            "Nuevo pago asignado"
+        } else {
+            tituloOriginal ?: billetera ?: "Nuevo pago recibido"
+        }
+
+        val texto = textoOriginal ?: run {
+            val montoFmt = String.format(Locale.US, "%.2f", operacion.monto)
+            val quien = operacion.pagador?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
+            "${billetera ?: "Cobro"}$quien: S/ $montoFmt"
+        }
+
+        return ContenidoNotificacion(titulo = titulo, texto = texto)
     }
 
     /** Contenido para alerta al Dueño; pasa el mensaje de la Alerta (CAPA 6c-3) tal cual. */
     fun notificacionAlertaDueño(mensaje: String): ContenidoNotificacion {
         return ContenidoNotificacion(titulo = "Alerta de cobro", texto = mensaje)
     }
+
+    private fun nombreBilletera(metodo: TipoMetodoCobro?): String? =
+        metodo?.name?.lowercase()?.replaceFirstChar { it.uppercase() }
 }
 
 /** Contenido ya construido de una notificación interna de TOKE. */

@@ -11,6 +11,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Fuente única de configuración de voz compartida en memoria (singleton) con
@@ -30,6 +32,9 @@ object ConfiguracionDeVozStore {
     val configuracion: StateFlow<ConfiguracionDeVoz> = _configuracion
 
     private var localStore: ConfiguracionDeVozLocalStore? = null
+    private val cargaMutex = Mutex()
+    @Volatile
+    private var cargadoDesdeDisco = false
 
     /**
      * Inicializa el store con el contexto de la app y carga la configuración
@@ -41,10 +46,22 @@ object ConfiguracionDeVozStore {
             val store = ConfiguracionDeVozLocalStore(appContext)
             localStore = store
             scope.launch {
-                store.leerUnaVez()?.let { dto ->
-                    _configuracion.value = dto.aModelo()
-                }
+                asegurarCargado(appContext)
             }
+        }
+    }
+
+    /** Garantiza que la configuración de voz guardada en DataStore ya esté cargada (crítico en cold start). */
+    suspend fun asegurarCargado(context: Context) {
+        val appContext = context.applicationContext
+        val store = localStore ?: ConfiguracionDeVozLocalStore(appContext).also { localStore = it }
+        if (cargadoDesdeDisco) return
+        cargaMutex.withLock {
+            if (cargadoDesdeDisco) return
+            store.leerUnaVez()?.let { dto ->
+                _configuracion.value = dto.aModelo()
+            }
+            cargadoDesdeDisco = true
         }
     }
 
