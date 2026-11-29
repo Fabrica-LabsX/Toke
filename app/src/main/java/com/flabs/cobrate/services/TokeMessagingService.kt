@@ -10,6 +10,8 @@ import com.flabs.cobrate.core.data.CuentaStore
 import com.flabs.cobrate.core.data.DispositivoRepository
 import com.flabs.cobrate.core.data.EstadoOperativoStore
 import com.flabs.cobrate.core.data.InMemoryOperationStore
+import com.flabs.cobrate.core.data.NegocioStore
+import com.flabs.cobrate.core.data.SupabaseAuthBridge
 import com.flabs.cobrate.core.data.OperacionRepository
 import com.flabs.cobrate.core.data.RelacionCuentaNegocioRepository
 import com.flabs.cobrate.core.data.RelacionCuentaNegocioStore
@@ -23,7 +25,10 @@ import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Servicio de mensajes push de Firebase para TOKE (CAPA 51, 52 y 53).
@@ -39,6 +44,11 @@ class TokeMessagingService : FirebaseMessagingService() {
     override fun onCreate() {
         super.onCreate()
         EstadoOperativoStore.init(this)
+        // Arranque en frío por push: el proceso nace solo para este servicio, así que hay
+        // que restaurar sesión, negocios y relaciones (antes solo lo hacía MainActivity).
+        CuentaStore.init(this)
+        NegocioStore.init(this)
+        RelacionCuentaNegocioStore.init(this)
     }
 
     override fun onNewToken(token: String) {
@@ -72,11 +82,21 @@ class TokeMessagingService : FirebaseMessagingService() {
         if (data.isEmpty()) return
 
         val tipo = data["tipo"] ?: return
-        val sesion = CuentaStore.sesionActual.value ?: return
 
         LogSeguro.d(TAG, "Mensaje push recibido. Tipo: $tipo (operativo=$tokeOperativo)")
 
         serviceScope.launch {
+            // Esperar (máx. 8 s) a que carguen relaciones y sesión; antes se salía en silencio.
+            val sesion = withTimeoutOrNull(ESPERA_SESION_MS) {
+                RelacionCuentaNegocioStore.listo.first { it }
+                SupabaseAuthBridge.estaInicializando.first { !it }
+                CuentaStore.sesionActual.filterNotNull().first()
+            }
+            if (sesion == null) {
+                LogSeguro.w(TAG, "Push $tipo descartado: sesión no disponible tras ${ESPERA_SESION_MS / 1000} s", null)
+                return@launch
+            }
+
             when (tipo) {
                 "cobro", "asignado" -> {
                     val operacionId = data["operacion_id"] ?: return@launch
@@ -154,5 +174,6 @@ class TokeMessagingService : FirebaseMessagingService() {
 
     private companion object {
         const val TAG = "TokeMessagingService"
+        const val ESPERA_SESION_MS = 8_000L
     }
 }
