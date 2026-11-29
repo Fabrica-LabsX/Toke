@@ -246,19 +246,16 @@ object InMemoryOperationStore {
         val remotas = result.getOrNull() ?: return
         
         // Filtrar remotas pertenecientes al contexto Mirror
-        // El dueño ve todo el negocio; el trabajador solo lo suyo y lo que está por asignar.
-        val esDueno = NegocioStore.buscarPorId(negocioId)?.dueñoCuentaId == sessionUidInicio
-        fun enMirror(op: Operacion) =
-            op.negocioId == negocioId &&
-                (esDueno || op.estado == EstadoOperacion.SIN_ASIGNAR || op.trabajadorAsignadoId == sessionUidInicio)
-        val remotasMirror = remotas.filter { enMirror(it) }
+        // El dueño/admin ve todo; el trabajador ve lo sin asignar, lo asignado a él y confirmadas generales.
+        val esDueno = esDuenoOAdminEnNegocio(negocioId, sessionUidInicio)
+        val remotasMirror = remotas.filter { esVisibleEnMirror(it, negocioId, sessionUidInicio, esDueno) }
 
         val candidateIdsParaVerificar = _operaciones.value.filter { op ->
             op.negocioId == negocioId &&
                     op.id !in idsEnVuelo &&
                     op.id !in OperacionPendienteStore.operacionesPendientes.value.map { it.id } &&
                     op.origen is OrigenOperacion.Detectada &&
-                    enMirror(op) &&
+                    esVisibleEnMirror(op, negocioId, sessionUidInicio, esDueno) &&
                     remotasMirror.none { it.id == op.id }
         }.map { it.id }
 
@@ -270,7 +267,7 @@ object InMemoryOperationStore {
             singleResult.onSuccess { remoteOp ->
                 if (remoteOp == null) {
                     idsParaEliminar.add(candId)
-                } else if (enMirror(remoteOp)) {
+                } else if (esVisibleEnMirror(remoteOp, negocioId, sessionUidInicio, esDueno)) {
                     operacionesParaActualizar.add(remoteOp)
                 } else {
                     idsParaEliminar.add(candId)
@@ -315,6 +312,93 @@ object InMemoryOperationStore {
 
             _operaciones.value = listaFinal
             persistir()
+        }
+    }
+
+    /**
+     * Refetch delta incremental desde la última marca conocida en caché para [negocioId].
+     * Si no hay operaciones locales previas para el negocio, delega en [reconciliarMirror].
+     * Nunca dispara avisos ni elimina operaciones históricas previas.
+     */
+    internal suspend fun reconciliarDelta(
+        negocioId: String,
+        ventanaSuperposicionMs: Long = 5_000L,
+        repositoryOverride: OperacionRepositoryContract? = null
+    ) {
+        val repo = repositoryOverride ?: repository
+        val sessionUidInicio = CuentaStore.sesionActual.value?.id ?: return
+        val ultimaMarca = _operaciones.value
+            .filter { it.negocioId == negocioId }
+            .maxOfOrNull { it.fechaHora }
+
+        if (ultimaMarca == null) {
+            reconciliarMirror(negocioId, repo)
+            return
+        }
+
+        val epochInicio = epochSesion.get()
+        val generacionInicio = generacionesPorNegocio.computeIfAbsent(negocioId) { AtomicLong(0L) }.incrementAndGet()
+        val desde = (ultimaMarca - ventanaSuperposicionMs).coerceAtLeast(0L)
+
+        val result = repo.obtenerDesde(negocioId, desde)
+        if (result.isFailure) {
+            LogSeguro.w("InMemoryOperationStore", "Fallo en refetch delta de ${negocioId.take(8)}", result.exceptionOrNull())
+            return
+        }
+
+        val remotas = result.getOrNull() ?: return
+        val esDueno = esDuenoOAdminEnNegocio(negocioId, sessionUidInicio)
+        val remotasVisibles = remotas.filter { esVisibleEnMirror(it, negocioId, sessionUidInicio, esDueno) }
+        LogSeguro.d("InMemoryOperationStore", "Refetch delta ${negocioId.take(8)}: ${remotasVisibles.size} operaciones")
+        if (remotasVisibles.isEmpty()) return
+
+        val idsOffline = OperacionPendienteStore.operacionesPendientes.value.map { it.id }.toSet()
+        val mutex = mutexReconciliacionPorNegocio.computeIfAbsent(negocioId) { Mutex() }
+        mutex.withLock {
+            val generacionActual = generacionesPorNegocio[negocioId]?.get()
+            val currentUid = CuentaStore.sesionActual.value?.id
+            val currentEpoch = epochSesion.get()
+            if (generacionInicio != generacionActual || epochInicio != currentEpoch || sessionUidInicio != currentUid || currentUid == null) {
+                return@withLock
+            }
+
+            var listaFinal = _operaciones.value
+            remotasVisibles.forEach { remota ->
+                if (remota.id in idsOffline || remota.id in idsEnVuelo) return@forEach
+                val idx = listaFinal.indexOfFirst { it.id == remota.id }
+                listaFinal = if (idx >= 0) {
+                    val local = listaFinal[idx]
+                    val mergeada = if (local.estado.ordinal > remota.estado.ordinal) local else remota
+                    listaFinal.map { if (it.id == remota.id) mergeada else it }
+                } else {
+                    listaFinal + remota
+                }
+            }
+            _operaciones.value = listaFinal
+            persistir()
+        }
+    }
+
+    internal fun esVisibleEnMirror(
+        op: Operacion,
+        negocioId: String,
+        sessionUid: String,
+        esDuenoOAdmin: Boolean
+    ): Boolean =
+        op.negocioId == negocioId && (
+            esDuenoOAdmin ||
+                op.estado == EstadoOperacion.SIN_ASIGNAR ||
+                op.trabajadorAsignadoId == sessionUid ||
+                (op.estado == EstadoOperacion.CONFIRMADA && op.trabajadorAsignadoId == null)
+        )
+
+    private fun esDuenoOAdminEnNegocio(negocioId: String, uid: String): Boolean {
+        if (NegocioStore.buscarPorId(negocioId)?.dueñoCuentaId == uid) return true
+        return RelacionCuentaNegocioStore.relaciones.value.any { rel ->
+            rel.cuentaId == uid &&
+                rel.negocioId == negocioId &&
+                rel.estado == com.flabs.cobrate.core.model.EstadoRelacion.ACTIVA &&
+                rel.rol == com.flabs.cobrate.core.model.RolCuentaNegocio.ADMINISTRADOR
         }
     }
 

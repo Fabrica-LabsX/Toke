@@ -97,6 +97,8 @@ internal interface OperacionRepositoryContract {
     suspend fun crear(operacion: Operacion): Result<Operacion>
     suspend fun obtenerPorId(id: String): Result<Operacion?>
     suspend fun obtenerDelNegocio(negocioId: String): Result<List<Operacion>>
+    suspend fun obtenerDesde(negocioId: String, desdeFechaHora: Long): Result<List<Operacion>> =
+        obtenerDelNegocio(negocioId).map { lista -> lista.filter { it.fechaHora >= desdeFechaHora } }
     suspend fun obtenerDeVariosNegocios(negocioIds: List<String>): Result<List<Operacion>>
     suspend fun reclamar(operacionId: String): Result<ResultadoReclamo>
     suspend fun confirmarPago(operacionId: String): Result<ResultadoConfirmarPago>
@@ -247,6 +249,36 @@ internal open class OperacionRepository(
         val operacionesDtos = postgrest.from("operaciones")
             .select {
                 filter { eq("negocio_id", negocioId) }
+                order("fecha_hora", Order.DESCENDING)
+                order("id", Order.DESCENDING)
+            }
+            .decodeList<OperacionDto>()
+
+        if (operacionesDtos.isEmpty()) return@runCatching emptyList()
+
+        val ids = operacionesDtos.map { it.id }
+        val historialesPorOperacion = postgrest.from("cambios_de_estado")
+            .select {
+                filter { isIn("operacion_id", ids) }
+            }
+            .decodeList<CambioDeEstadoDto>()
+            .groupBy { it.operacionId }
+
+        operacionesDtos.map { dto ->
+            dto.toDomain(historialesPorOperacion[dto.id] ?: emptyList())
+        }
+    }
+
+    /**
+     * Refetch delta de operaciones recientes de un negocio desde [desdeFechaHora].
+     */
+    override suspend fun obtenerDesde(negocioId: String, desdeFechaHora: Long): Result<List<Operacion>> = runCatching {
+        val operacionesDtos = postgrest.from("operaciones")
+            .select {
+                filter {
+                    eq("negocio_id", negocioId)
+                    gte("fecha_hora", desdeFechaHora)
+                }
                 order("fecha_hora", Order.DESCENDING)
                 order("id", Order.DESCENDING)
             }

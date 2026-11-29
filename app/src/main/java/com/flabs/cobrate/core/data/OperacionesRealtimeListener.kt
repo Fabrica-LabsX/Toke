@@ -12,6 +12,7 @@ import io.github.jan.supabase.realtime.postgresChangeFlow
 import io.github.jan.supabase.realtime.realtime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -22,21 +23,38 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Cálculo puro del backoff exponencial para re-suscripción de canales Realtime. */
+internal object RealtimeBackoff {
+    private const val BASE_MS = 2_000L
+    private const val MAX_MS = 30_000L
+
+    fun calcularDelayMs(intento: Int): Long {
+        if (intento <= 0) return BASE_MS
+        var delayMs = BASE_MS
+        repeat(intento.coerceAtMost(10)) {
+            delayMs = (delayMs * 2L).coerceAtMost(MAX_MS)
+        }
+        return delayMs
+    }
+}
+
 /**
  * Listener de cambios en tiempo real para la tabla 'operaciones'.
- * CAPA-REALTIME paso 2.
+ * CAPA-REALTIME paso 2 + CAPA 64 (P1).
  *
  * Singleton que gestiona múltiples canales de Realtime (uno por negocio),
- * registra `postgresChangeFlow` ANTES de llamar a `subscribe()` y reintenta
- * con backoff controlado ante fallos de suscripción.
+ * registra `postgresChangeFlow` con arranque inmediato ([CoroutineStart.UNDISPATCHED])
+ * ANTES de llamar a `subscribe()`, y reintenta / re-suscribe con backoff exponencial
+ * si el canal cae a `UNSUBSCRIBED`.
  */
 internal object OperacionesRealtimeListener {
 
     private const val TAG = "OperacionesRealtime"
-    private const val MAX_REINTENTOS_SUSCRIPCION = 3
+    private const val MAX_REINTENTOS_SUSCRIPCION = 5
     private var job = SupervisorJob()
     private var scope = CoroutineScope(job + Dispatchers.IO)
     private val channels = mutableMapOf<String, RealtimeChannel>()
+    private val resubscribeJobs = mutableMapOf<String, Job>()
 
     private val _eventos = MutableSharedFlow<PostgresAction>(extraBufferCapacity = 64)
     /** Flujo de todos los eventos de Postgres recibidos (Insert/Update/Delete). */
@@ -55,9 +73,18 @@ internal object OperacionesRealtimeListener {
         }.toSet()
     }
 
+    /** Actualiza el JWT de autenticación en todos los canales de operaciones activos. */
+    suspend fun actualizarAuth(token: String) {
+        val snapshot = synchronized(channels) { channels.values.toList() }
+        snapshot.forEach { ch ->
+            runCatching { ch.updateAuth(token) }
+                .onFailure { LogSeguro.w(TAG, "No se pudo actualizar auth del canal ${ch.topic}", it) }
+        }
+    }
+
     /**
      * Inicia la suscripción al canal de Realtime para un negocio de forma atómica.
-     * Registra el flujo `postgresChangeFlow` antes de invocar `subscribe()`.
+     * Registra el flujo `postgresChangeFlow` con [CoroutineStart.UNDISPATCHED] antes de `subscribe()`.
      */
     fun iniciarEscucha(negocioId: String) {
         val newChannel = synchronized(channels) {
@@ -65,6 +92,7 @@ internal object OperacionesRealtimeListener {
             val supabase = SupabaseClientProvider.supabase
             val channel = supabase.realtime.channel("operaciones_$negocioId") {}
             channels[negocioId] = channel
+            resubscribeJobs.remove(negocioId)?.cancel()
             channel
         }
 
@@ -76,7 +104,8 @@ internal object OperacionesRealtimeListener {
             filter("negocio_id", FilterOperator.EQ, negocioId)
         }
 
-        scope.launch {
+        // UNDISPATCHED asegura que addPostgresChange ejecute en el callbackFlow antes de subscribe()
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             runCatching {
                 changeFlow.collect { action ->
                     _eventos.emit(action)
@@ -88,19 +117,41 @@ internal object OperacionesRealtimeListener {
         }
 
         scope.launch {
+            var vioActividad = false
             newChannel.status.collect { st ->
                 LogSeguro.d(TAG, "Canal operaciones_$negTag estado=$st")
+                if (st == RealtimeChannel.Status.SUBSCRIBING || st == RealtimeChannel.Status.SUBSCRIBED) {
+                    vioActividad = true
+                } else if (vioActividad && st == RealtimeChannel.Status.UNSUBSCRIBED) {
+                    val sigueSiendoActual = synchronized(channels) { channels[negocioId] === newChannel }
+                    if (sigueSiendoActual) {
+                        LogSeguro.w(TAG, "Canal operaciones_$negTag cayó a UNSUBSCRIBED; programando re-suscripción")
+                        programarResuscripcion(negocioId, esperaMs = RealtimeBackoff.calcularDelayMs(0))
+                    }
+                }
             }
         }
 
         scope.launch {
-            suscribirConReintentos(newChannel, negTag)
+            suscribirConReintentos(newChannel, negocioId, negTag)
+        }
+    }
+
+    private fun programarResuscripcion(negocioId: String, esperaMs: Long) {
+        synchronized(channels) {
+            if (!channels.containsKey(negocioId)) return
+            if (resubscribeJobs[negocioId]?.isActive == true) return
+            resubscribeJobs[negocioId] = scope.launch {
+                delay(esperaMs)
+                resuscribir(negocioId)
+            }
         }
     }
 
     /** Reestablece un canal cuyo estado dejó de estar SUBSCRIBED. */
     fun resuscribir(negocioId: String) {
         val anterior = synchronized(channels) {
+            resubscribeJobs.remove(negocioId)?.cancel()
             val ch = channels[negocioId]
             if (ch != null && ch.status.value == RealtimeChannel.Status.SUBSCRIBED) {
                 return
@@ -110,6 +161,7 @@ internal object OperacionesRealtimeListener {
         if (anterior != null) {
             scope.launch {
                 runCatching { anterior.unsubscribe() }
+                runCatching { SupabaseClientProvider.supabase.realtime.removeChannel(anterior) }
                 iniciarEscucha(negocioId)
             }
         } else {
@@ -117,9 +169,11 @@ internal object OperacionesRealtimeListener {
         }
     }
 
-    private suspend fun suscribirConReintentos(channel: RealtimeChannel, negTag: String) {
-        var esperaMs = 2_000L
+    private suspend fun suscribirConReintentos(channel: RealtimeChannel, negocioId: String, negTag: String) {
         repeat(MAX_REINTENTOS_SUSCRIPCION) { intento ->
+            val sigueSiendoActual = synchronized(channels) { channels[negocioId] === channel }
+            if (!sigueSiendoActual) return
+
             val res = runCatching { channel.subscribe(blockUntilSubscribed = true) }
             if (res.isSuccess) {
                 LogSeguro.d(TAG, "Canal operaciones_$negTag suscrito (intento=${intento + 1})")
@@ -129,8 +183,7 @@ internal object OperacionesRealtimeListener {
             if (err is CancellationException) throw err
             LogSeguro.w(TAG, "Fallo al suscribir operaciones_$negTag (intento=${intento + 1})", err)
             if (intento + 1 < MAX_REINTENTOS_SUSCRIPCION) {
-                delay(esperaMs)
-                esperaMs *= 2
+                delay(RealtimeBackoff.calcularDelayMs(intento))
             }
         }
         LogSeguro.e(TAG, "Canal operaciones_$negTag no pudo suscribirse tras $MAX_REINTENTOS_SUSCRIPCION intentos", null)
@@ -140,6 +193,10 @@ internal object OperacionesRealtimeListener {
      * Cancela todas las suscripciones y libera los canales de forma atómica y esperable.
      */
     suspend fun detenerTodo() = withContext(Dispatchers.IO) {
+        synchronized(channels) {
+            resubscribeJobs.values.forEach { it.cancel() }
+            resubscribeJobs.clear()
+        }
         job.cancel()
 
         job = SupervisorJob()
@@ -155,6 +212,7 @@ internal object OperacionesRealtimeListener {
             runCatching { ch.unsubscribe() }.onFailure { e ->
                 LogSeguro.w(TAG, "Fallo al desuscribir canal de operaciones", e)
             }
+            runCatching { SupabaseClientProvider.supabase.realtime.removeChannel(ch) }
         }
     }
 
@@ -163,11 +221,13 @@ internal object OperacionesRealtimeListener {
      */
     fun detenerNegocio(negocioId: String) {
         val channel = synchronized(channels) {
+            resubscribeJobs.remove(negocioId)?.cancel()
             channels.remove(negocioId)
         }
         channel?.let { ch ->
             scope.launch {
                 runCatching { ch.unsubscribe() }
+                runCatching { SupabaseClientProvider.supabase.realtime.removeChannel(ch) }
             }
         }
     }

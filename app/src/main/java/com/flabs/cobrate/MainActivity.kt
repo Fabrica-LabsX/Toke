@@ -377,6 +377,9 @@ fun CobrateApp() {
                 val appContext = context.applicationContext
                 val uid = CuentaStore.sesionActual.value?.id
                 val encendido = EstadoOperativoStore.encendido.value
+                if (uid != null && encendido) {
+                    RealtimeSyncManager.alVolverAPrimerPlano(appContext)
+                }
                 if (uid != null && encendido && CuentaStore.estadoSincronizacion.value != EstadoSincronizacionRemota.SINCRONIZANDO) {
                     LogSeguro.d("MainActivity", "[ON_RESUME] Sincronizando datos de ${uid.take(6)}")
                     scopeLifecycle.launch {

@@ -11,6 +11,7 @@ import com.flabs.cobrate.core.data.RealtimeChannelDiff
 import com.flabs.cobrate.core.data.RelacionCuentaNegocioStore
 import com.flabs.cobrate.core.data.ResultadoConfirmarPago
 import com.flabs.cobrate.core.data.ResultadoReclamo
+import com.flabs.cobrate.core.model.Cuenta
 import com.flabs.cobrate.core.model.EstadoOperacion
 import com.flabs.cobrate.core.model.EstadoRelacion
 import com.flabs.cobrate.core.model.Operacion
@@ -134,6 +135,51 @@ class WorkerMirrorTest {
 
             viewModel.reclamarOperacion(opSinAsignar.id)
             assertTrue("FakeOperacionRepository inyectado exitosamente sin levantar Supabase real", true)
+        }
+    }
+
+    @Test
+    fun testReconciliarDeltaAgregaNuevasOperacionesSinBorrarHistoricas() {
+        runBlocking {
+            CuentaStore.iniciarSesion(
+                Cuenta(
+                    id = "trab-delta-1",
+                    username = "Comet1",
+                    ultimoAcceso = 1_000L,
+                    fechaCreacion = 1_000L
+                )
+            )
+            val opAntigua = Operacion(
+                id = "op-antigua",
+                negocioId = "neg-1",
+                monto = 15.0,
+                estado = EstadoOperacion.CONFIRMADA,
+                origen = OrigenOperacion.Detectada("ev-1"),
+                fechaHora = 100_000L
+            )
+            val opNueva = Operacion(
+                id = "op-nueva",
+                negocioId = "neg-1",
+                monto = 30.0,
+                estado = EstadoOperacion.SIN_ASIGNAR,
+                origen = OrigenOperacion.Detectada("ev-2"),
+                fechaHora = 200_000L
+            )
+            InMemoryOperationStore.aplicarCambioRemotoRealtime(opAntigua)
+
+            val fakeRepo = FakeOperacionRepository(
+                operacionesDelNegocio = Result.success(listOf(opAntigua, opNueva))
+            )
+            InMemoryOperationStore.reconciliarDelta(
+                negocioId = "neg-1",
+                ventanaSuperposicionMs = 5_000L,
+                repositoryOverride = fakeRepo
+            )
+
+            val resultado = InMemoryOperationStore.operaciones.value
+            assertEquals(2, resultado.size)
+            assertTrue(resultado.any { it.id == "op-antigua" })
+            assertTrue(resultado.any { it.id == "op-nueva" })
         }
     }
 }

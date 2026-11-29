@@ -4,6 +4,7 @@
 package com.flabs.cobrate
 
 import com.flabs.cobrate.core.data.InMemoryOperationStore
+import com.flabs.cobrate.core.data.RealtimeBackoff
 import com.flabs.cobrate.core.data.RealtimeChannelDiff
 import com.flabs.cobrate.core.data.RealtimeSyncManager
 import com.flabs.cobrate.core.logic.AndroidNotifier
@@ -204,5 +205,29 @@ class FlujoCobrosYNotificacionesTest {
         assertTrue(ResultadoNotificacion.CANAL_SILENCIADO in valores)
         assertTrue(ResultadoNotificacion.MOSTRADA in valores)
         assertTrue(ResultadoNotificacion.DUPLICADO in valores)
+    }
+
+    @Test
+    fun backoffRealtimeCreceExponencialmenteConTopeDe30s() {
+        assertEquals(2_000L, RealtimeBackoff.calcularDelayMs(0))
+        assertEquals(4_000L, RealtimeBackoff.calcularDelayMs(1))
+        assertEquals(8_000L, RealtimeBackoff.calcularDelayMs(2))
+        assertEquals(16_000L, RealtimeBackoff.calcularDelayMs(3))
+        assertEquals(30_000L, RealtimeBackoff.calcularDelayMs(4))
+        assertEquals(30_000L, RealtimeBackoff.calcularDelayMs(10))
+    }
+
+    @Test
+    fun filtroMirrorMantieneConfirmadaSinTrabajadorPeroOcultaAsignadaDeOtroTrabajador() {
+        val sinAsignar = op(id = "op-sa", estado = EstadoOperacion.SIN_ASIGNAR, trabajadorId = null)
+        val confirmadaGeneral = op(id = "op-cg", estado = EstadoOperacion.CONFIRMADA, trabajadorId = null)
+        val asignadaMia = op(id = "op-mia", estado = EstadoOperacion.ASIGNADA, trabajadorId = "trab-1")
+        val asignadaOtro = op(id = "op-otro", estado = EstadoOperacion.ASIGNADA, trabajadorId = "trab-2")
+
+        assertTrue(InMemoryOperationStore.esVisibleEnMirror(sinAsignar, "neg-1", "trab-1", esDuenoOAdmin = false))
+        assertTrue(InMemoryOperationStore.esVisibleEnMirror(confirmadaGeneral, "neg-1", "trab-1", esDuenoOAdmin = false))
+        assertTrue(InMemoryOperationStore.esVisibleEnMirror(asignadaMia, "neg-1", "trab-1", esDuenoOAdmin = false))
+        assertFalse(InMemoryOperationStore.esVisibleEnMirror(asignadaOtro, "neg-1", "trab-1", esDuenoOAdmin = false))
+        assertTrue(InMemoryOperationStore.esVisibleEnMirror(asignadaOtro, "neg-1", "dueno-1", esDuenoOAdmin = true))
     }
 }

@@ -13,6 +13,8 @@ import com.flabs.cobrate.core.model.EstadoOperacion
 import com.flabs.cobrate.core.model.Operacion
 import com.flabs.cobrate.core.model.OrigenOperacion
 import com.flabs.cobrate.core.model.TipoMetodoCobro
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.filter.FilterOperator
 import io.github.jan.supabase.realtime.PostgresAction
@@ -21,10 +23,13 @@ import io.github.jan.supabase.realtime.RealtimeChannel
 import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.postgresChangeFlow
 import io.github.jan.supabase.realtime.realtime
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -73,10 +78,14 @@ internal object RealtimeSyncManager {
 
     // Canales de relaciones administrados por RealtimeSyncManager
     private val managedChannels = mutableMapOf<String, RealtimeChannel>()
+    private val managedResubscribeJobs = mutableMapOf<String, Job>()
     private var negociosConfigurados: Set<String> = emptySet()
-    
+
     // CAPA 6-FIX: Aislamiento de sesión para evitar contaminación A -> B.
     private var activeSessionUid: String? = null
+    @Volatile
+    private var ultimoTokenRealtime: String? = null
+    private const val MAX_REINTENTOS_CANAL_RELACION = 5
 
     /**
      * Inicia la escucha de eventos de Realtime para los negocios indicados sincronizando exactamente los canales.
@@ -93,12 +102,50 @@ internal object RealtimeSyncManager {
             LogSeguro.d(TAG, "Cambio de sesión detectado en manager. Reiniciando listeners...")
             scope.launch { detenerTodo() }
         }
-        
+
         activeSessionUid = currentUid
         negociosConfigurados = negocioIds.toSet()
 
         if (!initialized) {
             initialized = true
+
+            // Renovar JWT en Realtime cada vez que se restaure sesión o refresque el access token
+            scope.launch {
+                SupabaseClientProvider.supabase.auth.sessionStatus.collect { status ->
+                    if (status is SessionStatus.Authenticated && validarSesion()) {
+                        val token = status.session.accessToken
+                        if (token.isNotBlank() && token != ultimoTokenRealtime) {
+                            aplicarAuthRealtime(token)
+                        }
+                    }
+                }
+            }
+
+            // Registrar cambios de estado del socket Realtime y reconciliar al reconectar
+            scope.launch {
+                var vioDesconexionTrasConexion = false
+                var estuvoConectado = false
+                SupabaseClientProvider.supabase.realtime.status.collect { st ->
+                    LogSeguro.d(TAG, "Realtime socket estado=$st")
+                    when (st) {
+                        Realtime.Status.CONNECTED -> {
+                            if (vioDesconexionTrasConexion && validarSesion()) {
+                                LogSeguro.d(TAG, "Socket Realtime reconectado; verificando canales y delta...")
+                                verificarCanalesYRefetchDelta(context)
+                            }
+                            estuvoConectado = true
+                            vioDesconexionTrasConexion = false
+                        }
+                        Realtime.Status.DISCONNECTED -> {
+                            if (estuvoConectado) {
+                                vioDesconexionTrasConexion = true
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+
             // Monitorear conectividad para pausar/reanudar Realtime websocket según disponibilidad de red
             scope.launch {
                 var redPrevia: android.net.Network? = null
@@ -112,21 +159,17 @@ internal object RealtimeSyncManager {
                                 redPrevia = null
                             }
                         } else if (red != redPrevia) {
-                            LogSeguro.d(TAG, "Red disponible: reconectando Realtime y reconciliando caché...")
+                            LogSeguro.d(TAG, "Red disponible: autenticando, reconectando Realtime y refetch delta...")
+                            aplicarAuthRealtimeActual(forzar = true)
                             if (redPrevia != null) {
                                 supabase.realtime.disconnect()
                             }
                             supabase.realtime.connect()
                             redPrevia = red
-                            // Re-suscribir canales que hayan perdido suscripción y reconciliar cambios perdidos
-                            OperacionesRealtimeListener.canalesNoSuscritos(negociosConfigurados).forEach { id ->
-                                OperacionesRealtimeListener.resuscribir(id)
-                            }
-                            negociosConfigurados.forEach { id ->
-                                InMemoryOperationStore.reconciliarMirror(id)
-                            }
+                            verificarCanalesYRefetchDelta(context)
                         }
                     }.onFailure { err ->
+                        if (err is CancellationException) throw err
                         LogSeguro.w(TAG, "Error al gestionar estado de Realtime con NetworkMonitor", err)
                     }
                 }
@@ -140,7 +183,7 @@ internal object RealtimeSyncManager {
                     }
                 }
             }
-            
+
             // 2. Recolectar eventos de MÉTODOS DE COBRO (CAPA 6)
             scope.launch {
                 MetodoDeCobroRealtimeListener.eventos.collect { action ->
@@ -154,16 +197,17 @@ internal object RealtimeSyncManager {
             escucharRelacionesCuenta(context)
         }
 
-        // Asegurar que el socket Realtime esté conectado si hay red
-        if (NetworkMonitor.disponible.value &&
-            SupabaseClientProvider.supabase.realtime.status.value != Realtime.Status.CONNECTED
-        ) {
-            scope.launch {
+        // Asegurar token vigente y socket Realtime conectado antes/durante suscripciones
+        scope.launch {
+            aplicarAuthRealtimeActual(forzar = false)
+            if (NetworkMonitor.disponible.value &&
+                SupabaseClientProvider.supabase.realtime.status.value != Realtime.Status.CONNECTED
+            ) {
                 runCatching { SupabaseClientProvider.supabase.realtime.connect() }
                     .onFailure { LogSeguro.w(TAG, "No se pudo conectar Realtime al configurar escucha", it) }
             }
         }
-        
+
         // Sincronización diferencial pura de canales activos
         val canalesActivos = OperacionesRealtimeListener.canalesActivos()
         val diff = RealtimeChannelDiff.calcularDiferencial(canalesActivos, negociosConfigurados)
@@ -184,12 +228,91 @@ internal object RealtimeSyncManager {
             LogSeguro.d(TAG, "Canal operaciones_${id.take(8)} sin suscripción activa; resuscribiendo...")
             OperacionesRealtimeListener.resuscribir(id)
         }
+        MetodoDeCobroRealtimeListener.canalesNoSuscritos(yaExistentes).forEach { id ->
+            LogSeguro.d(TAG, "Canal metodos_${id.take(8)} sin suscripción activa; resuscribiendo...")
+            MetodoDeCobroRealtimeListener.resuscribir(id)
+        }
 
         // 4. Escuchar relaciones de los negocios donde la cuenta activa es el dueño real (CAPA 46)
         val negociosDueno = NegocioStore.negocios.value.filter { it.dueñoCuentaId == currentUid && it.id in negocioIds }
         negociosDueno.forEach { negocio ->
             escucharRelacionesDelNegocio(negocio.id)
         }
+    }
+
+    /**
+     * Al volver a primer plano: renueva JWT en Realtime, reconecta el socket si cayó,
+     * re-suscribe canales caídos y ejecuta refetch delta sin duplicar notificaciones.
+     */
+    fun alVolverAPrimerPlano(context: Context) {
+        if (!validarSesion()) return
+        val appContext = context.applicationContext
+        scope.launch {
+            if (!validarSesion()) return@launch
+            LogSeguro.d(TAG, "Reanudando primer plano: verificando auth, canales Realtime y delta...")
+            aplicarAuthRealtimeActual(forzar = false)
+            if (NetworkMonitor.disponible.value &&
+                SupabaseClientProvider.supabase.realtime.status.value != Realtime.Status.CONNECTED
+            ) {
+                runCatching { SupabaseClientProvider.supabase.realtime.connect() }
+                    .onFailure { LogSeguro.w(TAG, "No se pudo reconectar Realtime en ON_RESUME", it) }
+            }
+            verificarCanalesYRefetchDelta(appContext)
+        }
+    }
+
+    private suspend fun verificarCanalesYRefetchDelta(context: Context) {
+        val target = negociosConfigurados
+        OperacionesRealtimeListener.canalesNoSuscritos(target).forEach { id ->
+            OperacionesRealtimeListener.resuscribir(id)
+        }
+        MetodoDeCobroRealtimeListener.canalesNoSuscritos(target).forEach { id ->
+            MetodoDeCobroRealtimeListener.resuscribir(id)
+        }
+        val uid = activeSessionUid
+        if (uid != null) {
+            val chRel = synchronized(managedChannels) { managedChannels["relaciones_$uid"] }
+            if (chRel == null || chRel.status.value != RealtimeChannel.Status.SUBSCRIBED) {
+                resuscribirCanalRelacion("relaciones_$uid") { escucharRelacionesCuenta(context) }
+            }
+            val negociosDueno = NegocioStore.negocios.value.filter { it.dueñoCuentaId == uid && it.id in target }
+            negociosDueno.forEach { neg ->
+                val key = "relaciones_negocio_${neg.id}"
+                val chNeg = synchronized(managedChannels) { managedChannels[key] }
+                if (chNeg == null || chNeg.status.value != RealtimeChannel.Status.SUBSCRIBED) {
+                    resuscribirCanalRelacion(key) { escucharRelacionesDelNegocio(neg.id) }
+                }
+            }
+        }
+        reconciliarDeltaNegocios(target)
+    }
+
+    private suspend fun reconciliarDeltaNegocios(negocioIds: Set<String>) {
+        negocioIds.forEach { id ->
+            runCatching { InMemoryOperationStore.reconciliarDelta(id) }
+                .onFailure { LogSeguro.w(TAG, "Error en refetch delta para ${id.take(8)}", it) }
+        }
+    }
+
+    private suspend fun aplicarAuthRealtimeActual(forzar: Boolean) {
+        val token = SupabaseClientProvider.supabase.auth.currentSessionOrNull()?.accessToken
+            ?.takeIf { it.isNotBlank() } ?: return
+        if (forzar || token != ultimoTokenRealtime) {
+            aplicarAuthRealtime(token)
+        }
+    }
+
+    private suspend fun aplicarAuthRealtime(token: String) {
+        runCatching { SupabaseClientProvider.supabase.realtime.setAuth(token) }
+            .onFailure { LogSeguro.w(TAG, "Error al aplicar setAuth en Realtime", it) }
+        ultimoTokenRealtime = token
+        OperacionesRealtimeListener.actualizarAuth(token)
+        MetodoDeCobroRealtimeListener.actualizarAuth(token)
+        val snapshotManaged = synchronized(managedChannels) { managedChannels.values.toList() }
+        snapshotManaged.forEach { ch ->
+            runCatching { ch.updateAuth(token) }
+        }
+        LogSeguro.d(TAG, "Realtime setAuth actualizado (len=${token.length})")
     }
 
     /**
@@ -210,7 +333,12 @@ internal object RealtimeSyncManager {
     suspend fun detenerTodo() = withContext(Dispatchers.IO) {
         initialized = false
         activeSessionUid = null
+        ultimoTokenRealtime = null
         negociosConfigurados = emptySet()
+        synchronized(managedChannels) {
+            managedResubscribeJobs.values.forEach { it.cancel() }
+            managedResubscribeJobs.clear()
+        }
         job.cancel()
 
         val canalesACancelar = synchronized(managedChannels) {
@@ -218,7 +346,7 @@ internal object RealtimeSyncManager {
             managedChannels.clear()
             lista
         }
-        
+
         // Reset de job/scope para re-inicialización posterior
         job = SupervisorJob()
         scope = CoroutineScope(job + Dispatchers.IO)
@@ -227,8 +355,9 @@ internal object RealtimeSyncManager {
             runCatching { ch.unsubscribe() }.onFailure { e ->
                 LogSeguro.w(TAG, "Error al desuscribir canal administrado", e)
             }
+            runCatching { SupabaseClientProvider.supabase.realtime.removeChannel(ch) }
         }
-        
+
         runCatching { OperacionesRealtimeListener.detenerTodo() }
         runCatching { MetodoDeCobroRealtimeListener.detenerTodo() }
     }
@@ -364,30 +493,30 @@ internal object RealtimeSyncManager {
             val supabase = SupabaseClientProvider.supabase
             val ch = supabase.realtime.channel(key) {}
             managedChannels[key] = ch
+            managedResubscribeJobs.remove(key)?.cancel()
             ch
         }
 
-        scope.launch {
-            launch {
-                runCatching {
-                    channel.postgresChangeFlow<PostgresAction>(schema = "public") {
-                        table = "relacion_cuenta_negocio"
-                        filter("cuenta_id", FilterOperator.EQ, uid)
-                    }.collect { action ->
-                        if (validarSesion()) {
-                            procesarEventoRelacionRemota(action)
-                        }
-                    }
-                }.onFailure { e ->
-                    LogSeguro.w(TAG, "Error en flujo Realtime de relaciones para cuenta $uid", e)
-                }
-            }
+        val changeFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") {
+            table = "relacion_cuenta_negocio"
+            filter("cuenta_id", FilterOperator.EQ, uid)
+        }
 
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             runCatching {
-                channel.subscribe()
+                changeFlow.collect { action ->
+                    if (validarSesion()) {
+                        procesarEventoRelacionRemota(action)
+                    }
+                }
             }.onFailure { e ->
-                LogSeguro.w(TAG, "Error al suscribirse al canal $key", e)
+                if (e is CancellationException) throw e
+                LogSeguro.w(TAG, "Error en flujo Realtime de relaciones para cuenta ${uid.take(6)}", e)
             }
+        }
+
+        monitorearYSuscribirCanalRelacion(key, channel) {
+            escucharRelacionesCuenta(context)
         }
     }
 
@@ -403,33 +532,100 @@ internal object RealtimeSyncManager {
             val supabase = SupabaseClientProvider.supabase
             val ch = supabase.realtime.channel(key) {}
             managedChannels[key] = ch
+            managedResubscribeJobs.remove(key)?.cancel()
             ch
         }
 
-        scope.launch {
-            try {
-                launch {
-                    runCatching {
-                        channel.postgresChangeFlow<PostgresAction>(schema = "public") {
-                            table = "relacion_cuenta_negocio"
-                            filter("negocio_id", FilterOperator.EQ, negocioId)
-                        }.collect { action ->
-                            if (validarSesion()) {
-                                procesarEventoRelacionNegocioRemota(negocioId, action)
-                            }
-                        }
-                    }.onFailure { e ->
-                        LogSeguro.w(TAG, "Error en flujo Realtime de relaciones para negocio $negocioId", e)
+        val changeFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") {
+            table = "relacion_cuenta_negocio"
+            filter("negocio_id", FilterOperator.EQ, negocioId)
+        }
+
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            runCatching {
+                changeFlow.collect { action ->
+                    if (validarSesion()) {
+                        procesarEventoRelacionNegocioRemota(negocioId, action)
                     }
                 }
+            }.onFailure { e ->
+                if (e is CancellationException) throw e
+                LogSeguro.w(TAG, "Error en flujo Realtime de relaciones para negocio ${negocioId.take(8)}", e)
+            }
+        }
 
-                runCatching {
-                    channel.subscribe()
-                }.onFailure { e ->
-                    LogSeguro.w(TAG, "Error al suscribirse al canal $key", e)
+        monitorearYSuscribirCanalRelacion(key, channel) {
+            escucharRelacionesDelNegocio(negocioId)
+        }
+    }
+
+    private fun monitorearYSuscribirCanalRelacion(
+        key: String,
+        channel: RealtimeChannel,
+        onReiniciar: () -> Unit
+    ) {
+        scope.launch {
+            var vioActividad = false
+            channel.status.collect { st ->
+                LogSeguro.d(TAG, "Canal ${key.take(24)} estado=$st")
+                if (st == RealtimeChannel.Status.SUBSCRIBING || st == RealtimeChannel.Status.SUBSCRIBED) {
+                    vioActividad = true
+                } else if (vioActividad && st == RealtimeChannel.Status.UNSUBSCRIBED) {
+                    val sigueActivo = synchronized(managedChannels) { managedChannels[key] === channel }
+                    if (sigueActivo && validarSesion()) {
+                        programarResuscripcionRelacion(key, onReiniciar)
+                    }
                 }
-            } catch (e: Exception) {
-                LogSeguro.e(TAG, "Error al iniciar escucha de relaciones del negocio $negocioId", e)
+            }
+        }
+
+        scope.launch {
+            repeat(MAX_REINTENTOS_CANAL_RELACION) { intento ->
+                val sigueActivo = synchronized(managedChannels) { managedChannels[key] === channel }
+                if (!sigueActivo || !validarSesion()) return@launch
+
+                val res = runCatching { channel.subscribe(blockUntilSubscribed = true) }
+                if (res.isSuccess) {
+                    LogSeguro.d(TAG, "Canal ${key.take(24)} suscrito (intento=${intento + 1})")
+                    return@launch
+                }
+                val err = res.exceptionOrNull()
+                if (err is CancellationException) throw err
+                LogSeguro.w(TAG, "Error al suscribirse al canal ${key.take(24)} (intento=${intento + 1})", err)
+                if (intento + 1 < MAX_REINTENTOS_CANAL_RELACION) {
+                    delay(RealtimeBackoff.calcularDelayMs(intento))
+                }
+            }
+        }
+    }
+
+    private fun programarResuscripcionRelacion(key: String, onReiniciar: () -> Unit) {
+        synchronized(managedChannels) {
+            if (!managedChannels.containsKey(key)) return
+            if (managedResubscribeJobs[key]?.isActive == true) return
+            managedResubscribeJobs[key] = scope.launch {
+                delay(RealtimeBackoff.calcularDelayMs(0))
+                resuscribirCanalRelacion(key, onReiniciar)
+            }
+        }
+    }
+
+    private fun resuscribirCanalRelacion(key: String, onReiniciar: () -> Unit) {
+        val anterior = synchronized(managedChannels) {
+            managedResubscribeJobs.remove(key)?.cancel()
+            val ch = managedChannels[key]
+            if (ch != null && ch.status.value == RealtimeChannel.Status.SUBSCRIBED) {
+                return
+            }
+            managedChannels.remove(key)
+        }
+        scope.launch {
+            if (anterior != null) {
+                runCatching { anterior.unsubscribe() }
+                runCatching { SupabaseClientProvider.supabase.realtime.removeChannel(anterior) }
+            }
+            if (validarSesion()) {
+                onReiniciar()
             }
         }
     }
