@@ -822,14 +822,11 @@ private fun HomeTopBarCard(
             BotonMasOpciones(onClick = onAbrirMas)
             Spacer(modifier = Modifier.width(8.dp))
         }
-        if (!esTrabajador) {
-            com.flabs.cobrate.components.BadgeSincronizacion(
-                operativo = com.flabs.cobrate.features.permisos.rememberEstadoServicio() ==
-                    com.flabs.cobrate.features.permisos.EstadoServicio.OPERATIVO,
-                onClick = onAbrirPermisos,
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-        }
+        com.flabs.cobrate.components.BadgeSincronizacion(
+            estado = com.flabs.cobrate.features.permisos.rememberEstadoServicio(),
+            onClick = onAbrirPermisos,
+        )
+        Spacer(modifier = Modifier.width(8.dp))
         if (mostrarBadgeOnline && !mostrarBadgeOffline) {
             com.flabs.cobrate.components.BadgeConexionOnline()
         }

@@ -183,6 +183,7 @@ private fun BotonActivar(paleta: TokePaleta, onClick: () -> Unit) {
 fun PermisosAviso(
     paleta: TokePaleta,
     conTitulo: Boolean,
+    soloTrabajador: Boolean = false,
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -222,7 +223,11 @@ fun PermisosAviso(
                     )
                 }
                 Text(
-                    text = "Solo se analizan avisos de pago legítimos. TOKE nunca lee chats personales ni contraseñas.",
+                    text = if (soloTrabajador) {
+                        "TOKE solo muestra alertas de los cobros del negocio. Nunca lee tus chats personales ni contraseñas."
+                    } else {
+                        "Solo se analizan avisos de pago legítimos. TOKE nunca lee chats personales ni contraseñas."
+                    },
                     style = TextStyle(
                         fontFamily = PlusJakartaSans,
                         fontWeight = FontWeight.Medium,

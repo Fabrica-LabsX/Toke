@@ -95,13 +95,19 @@ fun DiagnosticoPermisosScreen(
         if (!concedido && sinDialogo) PermisosAjustes.abrirAvisos(context)
     }
 
+    val soloTrabajador = !requiereAcceso
+
     val permisos = buildList {
         if (requiereAvisos) {
             add(
                 PermisoUi(
                     icono = if (avisosConcedidos) TokeIcons.CampanaAlerta else TokeIcons.CampanaAlertaAmbar,
-                    titulo = "Avisos de cobro",
-                    descripcion = "Muestra una notificación en este celular cada vez que entra un cobro.",
+                    titulo = "Recibir notificaciones",
+                    descripcion = if (soloTrabajador) {
+                        "Permite que Toke te avise al instante cada vez que llegue un cobro."
+                    } else {
+                        "Permite que Toke muestre una notificación en este celular cuando entra un cobro."
+                    },
                     concedido = avisosConcedidos,
                     resaltado = !avisosConcedidos,
                     onActivar = {
@@ -131,8 +137,12 @@ fun DiagnosticoPermisosScreen(
             add(
                 PermisoUi(
                     icono = if (sinRestriccionesBateria) TokeIcons.Rayo else TokeIcons.RayoAmbar,
-                    titulo = "Seguir activo con pantalla apagada",
-                    descripcion = "Permite enviar avisos a tu gente aunque tengas el teléfono guardado.",
+                    titulo = "Desactivar optimización de batería",
+                    descripcion = if (soloTrabajador) {
+                        "Permite que Toke siga recibiendo avisos y suene aunque el teléfono esté apagado."
+                    } else {
+                        "Permite que Toke siga enviando avisos a tu equipo aunque tengas el teléfono guardado."
+                    },
                     concedido = sinRestriccionesBateria,
                     resaltado = !sinRestriccionesBateria,
                     onActivar = { PermisosAjustes.abrirBateria(context) },
@@ -170,7 +180,7 @@ fun DiagnosticoPermisosScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            PermisosBanner(paleta = paleta, estado = estado)
+            PermisosBanner(paleta = paleta, estado = estado, soloTrabajador = soloTrabajador)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = "PERMISOS DE ESTE CELULAR",
@@ -185,7 +195,11 @@ fun DiagnosticoPermisosScreen(
                 )
                 PermisosLista(paleta = paleta, permisos = permisos)
             }
-            PermisosAviso(paleta = paleta, conTitulo = estado != EstadoServicio.OPERATIVO)
+            PermisosAviso(
+                paleta = paleta,
+                conTitulo = estado != EstadoServicio.OPERATIVO,
+                soloTrabajador = soloTrabajador,
+            )
         }
     }
 }

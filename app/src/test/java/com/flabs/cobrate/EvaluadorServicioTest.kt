@@ -100,4 +100,29 @@ class EvaluadorServicioTest {
         assertTrue(EvaluadorServicio.requiereAvisos(emptySet()))
         assertFalse(EvaluadorServicio.requiereAvisos(setOf(Requisito.BATERIA)))
     }
+
+    @Test
+    fun colaboradorSinAvisosYSinExencionBateriaPriorizaRojo_ySinBateriaEsAmarillo() {
+        val trabReqs = setOf(Requisito.AVISOS, Requisito.BATERIA)
+        val reqAcceso = EvaluadorServicio.requiereAccesoNotificaciones(trabReqs)
+        val reqBateria = EvaluadorServicio.requiereBateria(trabReqs)
+        val reqAvisos = EvaluadorServicio.requiereAvisos(trabReqs)
+        assertFalse(reqAcceso)
+
+        // Ambos problemas -> ROJO (DESACTIVADO)
+        assertEquals(
+            EstadoServicio.DESACTIVADO,
+            EvaluadorServicio.evaluar(reqAcceso, false, reqBateria, false, reqAvisos, false),
+        )
+        // Solo falta optimización de batería -> AMARILLO (PARCIAL)
+        assertEquals(
+            EstadoServicio.PARCIAL,
+            EvaluadorServicio.evaluar(reqAcceso, false, reqBateria, false, reqAvisos, true),
+        )
+        // Ambos concedidos -> VERDE (OPERATIVO)
+        assertEquals(
+            EstadoServicio.OPERATIVO,
+            EvaluadorServicio.evaluar(reqAcceso, false, reqBateria, true, reqAvisos, true),
+        )
+    }
 }

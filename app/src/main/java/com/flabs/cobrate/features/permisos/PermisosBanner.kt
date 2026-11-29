@@ -39,6 +39,7 @@ private val Rojo = TokeRojo
 fun PermisosBanner(
     paleta: TokePaleta,
     estado: EstadoServicio,
+    soloTrabajador: Boolean = false,
 ) {
     val datos = when (estado) {
         EstadoServicio.OPERATIVO -> DatosBanner(
@@ -46,8 +47,12 @@ fun PermisosBanner(
             fondo = paleta.tarjeta,
             borde = paleta.borde,
             icono = TokeIcons.Check,
-            titulo = "Sincronización activa",
-            mensaje = "¡Genial!, TOKE está listo para recibir cobros y avisar a tu equipo en tiempo real.",
+            titulo = if (soloTrabajador) "Notificaciones activas" else "Sincronización activa",
+            mensaje = if (soloTrabajador) {
+                "Permite que Toke te avise al instante cuando llegue un cobro."
+            } else {
+                "¡Genial!, TOKE está listo para recibir cobros y avisar a tu equipo en tiempo real."
+            },
             etiqueta = null,
         )
         EstadoServicio.PARCIAL -> DatosBanner(
@@ -55,8 +60,12 @@ fun PermisosBanner(
             fondo = paleta.tarjeta,
             borde = paleta.borde,
             icono = TokeIcons.Advertencia,
-            titulo = "Avisos en pausa al bloquear",
-            mensaje = "TOKE funciona, pero dejará de enviar alertas cuando la pantalla se apague.",
+            titulo = if (soloTrabajador) "Optimización de batería activa" else "Avisos en pausa al bloquear",
+            mensaje = if (soloTrabajador) {
+                "Permite que Toke siga recibiendo avisos con la pantalla apagada."
+            } else {
+                "TOKE funciona, pero dejará de enviar alertas cuando la pantalla se apague."
+            },
             etiqueta = "Atención",
         )
         EstadoServicio.DESACTIVADO -> DatosBanner(
@@ -64,8 +73,12 @@ fun PermisosBanner(
             fondo = paleta.tarjeta,
             borde = paleta.borde,
             icono = TokeIcons.Bloqueado,
-            titulo = "Falta activar TOKE",
-            mensaje = "Activa los accesos de abajo para que TOKE pueda avisarte de cada cobro.",
+            titulo = if (soloTrabajador) "Activa las notificaciones" else "Falta activar TOKE",
+            mensaje = if (soloTrabajador) {
+                "Permite que Toke te envíe avisos para no perder ningún cobro."
+            } else {
+                "Activa los accesos de abajo para que TOKE pueda avisarte de cada cobro."
+            },
             etiqueta = "Pendiente",
         )
     }

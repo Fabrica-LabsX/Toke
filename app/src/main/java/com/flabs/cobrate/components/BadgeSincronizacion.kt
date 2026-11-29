@@ -15,29 +15,43 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import com.flabs.cobrate.features.permisos.EstadoServicio
 import com.flabs.cobrate.ui.theme.TokeMedidas
 import com.flabs.cobrate.ui.theme.tokePaleta
 
 /**
  * Badge del estado del servicio de TOKE, junto al de conexión (mismo tamaño y forma):
- *  - [operativo]: fondo verde con el icono de sincronización (sin check);
- *  - si no: fondo rojo suave con el icono de sincronización en rojo, sin check.
+ *  - [EstadoServicio.OPERATIVO]: verde;
+ *  - [EstadoServicio.PARCIAL]: amarillo/ámbar;
+ *  - [EstadoServicio.DESACTIVADO]: rojo.
  * Al tocarlo se abre la pantalla de permisos ([onClick]).
  */
 @Composable
 fun BadgeSincronizacion(
-    operativo: Boolean,
+    estado: EstadoServicio,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val paleta = tokePaleta()
-    val fondo = when {
-        operativo -> paleta.verdeVivo
-        else -> paleta.rojo // rojo sólido, igual de firme que el verde del servicio activo
+    val fondo = when (estado) {
+        EstadoServicio.OPERATIVO -> paleta.verdeVivo
+        EstadoServicio.PARCIAL -> paleta.ambar
+        EstadoServicio.DESACTIVADO -> paleta.rojo
     }
-    val borde = when {
-        operativo -> paleta.verdeVivoBorde
-        else -> paleta.rojo
+    val borde = when (estado) {
+        EstadoServicio.OPERATIVO -> paleta.verdeVivoBorde
+        EstadoServicio.PARCIAL -> paleta.ambar
+        EstadoServicio.DESACTIVADO -> paleta.rojo
+    }
+    val tint = when (estado) {
+        EstadoServicio.OPERATIVO -> Color.Black
+        EstadoServicio.PARCIAL -> paleta.ambarTexto
+        EstadoServicio.DESACTIVADO -> Color.White
+    }
+    val descripcion = when (estado) {
+        EstadoServicio.OPERATIVO -> "Servicio activo. Ver permisos"
+        EstadoServicio.PARCIAL -> "Servicio parcial. Ver permisos"
+        EstadoServicio.DESACTIVADO -> "Servicio desactivado. Ver permisos"
     }
 
     Surface(
@@ -49,13 +63,9 @@ fun BadgeSincronizacion(
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
-                painter = painterResource(id = TokeIcons.Sincronizar), // solo el icono de sincronización, sin check
-                contentDescription = if (operativo) {
-                    "Servicio activo. Ver permisos"
-                } else {
-                    "Servicio con problemas. Ver permisos"
-                },
-                tint = if (operativo) Color.Black else Color.White,
+                painter = painterResource(id = TokeIcons.Sincronizar),
+                contentDescription = descripcion,
+                tint = tint,
                 modifier = Modifier.size(TokeMedidas.BadgeIcono),
             )
         }
