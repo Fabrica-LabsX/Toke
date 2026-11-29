@@ -4,6 +4,7 @@
 package com.flabs.cobrate
 
 import com.flabs.cobrate.features.actualizacion.ActualizacionLogica
+import com.flabs.cobrate.features.actualizacion.ActualizacionStore
 import com.flabs.cobrate.features.actualizacion.EstadoActualizacion
 import com.flabs.cobrate.features.actualizacion.ManifiestoVersion
 import org.junit.Assert.assertEquals
@@ -96,5 +97,41 @@ class ActualizacionLogicaTest {
         assertNull(ActualizacionLogica.progreso(0, 100, 0).segundosRestantes)
         assertEquals("1.0 MB/s", ActualizacionLogica.formatoVelocidad(1_048_576))
         assertEquals("1 min 5 s", ActualizacionLogica.formatoTiempo(65))
+    }
+
+    @Test
+    fun manifiestoParseaReleaseNotesOpcionalEIgnoraClavesDesconocidas() {
+        val rawConNotasYExtra = """
+            {
+              "applicationId": "com.flabs.cobrate",
+              "channel": "stable",
+              "latestVersionCode": 10,
+              "latestVersionName": "1.7.0",
+              "minSupportedVersionCode": 9,
+              "apkUrl": "https://cdn.toke.pe/v1.7.0.apk",
+              "apkSizeBytes": 12345678,
+              "sha256": "$hash",
+              "releaseNotes": "- Realtime automático\n- Avisos con texto Yape",
+              "campoFuturoDesconocido": true
+            }
+        """.trimIndent()
+        val conNotas = ActualizacionStore.decodificarManifiesto(rawConNotasYExtra)
+        assertEquals("1.7.0", conNotas.latestVersionName)
+        assertEquals("- Realtime automático\n- Avisos con texto Yape", conNotas.releaseNotes)
+
+        val rawSinNotas = """
+            {
+              "applicationId": "com.flabs.cobrate",
+              "channel": "stable",
+              "latestVersionCode": 9,
+              "latestVersionName": "1.6.0",
+              "minSupportedVersionCode": 9,
+              "apkUrl": "https://cdn.toke.pe/v1.6.0.apk",
+              "apkSizeBytes": 12345678,
+              "sha256": "$hash"
+            }
+        """.trimIndent()
+        val sinNotas = ActualizacionStore.decodificarManifiesto(rawSinNotas)
+        assertNull(sinNotas.releaseNotes)
     }
 }

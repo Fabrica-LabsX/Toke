@@ -142,6 +142,10 @@ fun ActualizacionPantalla(
             if (necesitaPermiso) {
                 Aviso(paleta, stringResource(R.string.actualizacion_permiso_explicacion), error = false)
             }
+            val notas = manifiesto.releaseNotes?.trim()?.takeIf { it.isNotEmpty() }
+            if (notas != null) {
+                TarjetaNovedades(paleta, notas)
+            }
         }
 
         val f = fase
@@ -171,6 +175,16 @@ private fun textoError(m: MotivoFallo): Int = when (m) {
     MotivoFallo.TAMANO, MotivoFallo.HASH -> R.string.actualizacion_error_archivo
     MotivoFallo.PAQUETE_O_FIRMA -> R.string.actualizacion_error_firma
     MotivoFallo.ALMACENAMIENTO -> R.string.actualizacion_error_espacio
+}
+
+@Composable
+private fun TarjetaNovedades(paleta: TokePaleta, notas: String) {
+    Surface(shape = RoundedCornerShape(16.dp), color = paleta.tarjeta, border = BorderStroke(1.dp, paleta.borde)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(TokeMedidas.PaddingTarjeta), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Novedades", style = estilo(FontWeight.Bold, 15), color = paleta.textoPrincipal)
+            Text(notas, style = estilo(FontWeight.Medium, 14), color = paleta.textoSecundario)
+        }
+    }
 }
 
 @Composable

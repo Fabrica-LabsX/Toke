@@ -66,8 +66,10 @@ fun AcercaDeScreen(
     val paleta = tokePaleta()
     val contexto = LocalContext.current
     val version = remember {
-        val info = runCatching { contexto.packageManager.getPackageInfo(contexto.packageName, 0) }.getOrNull()
-        AcercaDeLogica.textoVersion(info?.versionName, info?.longVersionCode)
+        AcercaDeLogica.textoVersion(
+            com.flabs.cobrate.BuildConfig.VERSION_NAME,
+            com.flabs.cobrate.BuildConfig.VERSION_CODE.toLong(),
+        )
     }
     val infoHuella = remember { HuellaCertificadoUtil.obtenerInfoHuella(contexto) }
     val telefono = stringResource(R.string.plan_telefono_activacion)

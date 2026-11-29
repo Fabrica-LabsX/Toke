@@ -27,6 +27,8 @@ object ActualizacionStore {
     private const val CLAVE_MANIFIESTO = "manifiesto"
     private const val CLAVE_FECHA = "verificado_en"
     private val json = Json { ignoreUnknownKeys = true }
+    internal fun decodificarManifiesto(rawJson: String): ManifiestoVersion =
+        json.decodeFromString(rawJson)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _estado = MutableStateFlow<EstadoActualizacion>(EstadoActualizacion.AlDia)

@@ -17,6 +17,7 @@ data class ManifiestoVersion(
     val apkSizeBytes: Long,
     val sha256: String,
     val releaseNotesUrl: String? = null,
+    val releaseNotes: String? = null,
     val publishedAt: String? = null,
 )
 
