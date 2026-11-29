@@ -9,6 +9,7 @@ import com.flabs.cobrate.core.data.RealtimeChannelDiff
 import com.flabs.cobrate.core.data.RealtimeSyncManager
 import com.flabs.cobrate.core.logic.AndroidNotifier
 import com.flabs.cobrate.core.logic.AssignmentEngine
+import com.flabs.cobrate.core.logic.OperationNotifier
 import com.flabs.cobrate.core.logic.RegistroAvisos
 import com.flabs.cobrate.core.logic.ResultadoNotificacion
 import com.flabs.cobrate.core.model.EstadoOperacion
@@ -205,6 +206,33 @@ class FlujoCobrosYNotificacionesTest {
         assertTrue(ResultadoNotificacion.CANAL_SILENCIADO in valores)
         assertTrue(ResultadoNotificacion.MOSTRADA in valores)
         assertTrue(ResultadoNotificacion.DUPLICADO in valores)
+        assertTrue(ResultadoNotificacion.OPERACION_ANTIGUA in valores)
+        assertTrue(ResultadoNotificacion.CARGA_NO_VIVA in valores)
+    }
+
+    @Test
+    fun ventanaAviso10MinRechazaOperacionesAntiguasYMapeaFechaCreacion() {
+        val ahora = 2_000_000_000L
+        assertEquals(10 * 60 * 1000L, OperationNotifier.VENTANA_AVISO_MS)
+
+        val reciente = op(id = "op-rec", fechaHora = ahora - 60_000L)
+            .copy(fechaCreacion = ahora - 5 * 60 * 1000L)
+        val antigua = op(id = "op-ant", fechaHora = ahora - 60_000L)
+            .copy(fechaCreacion = ahora - 11 * 60 * 1000L)
+
+        assertTrue(OperationNotifier.esOperacionRecienteParaAviso(reciente, ahora))
+        assertFalse(OperationNotifier.esOperacionRecienteParaAviso(antigua, ahora))
+
+        val record = buildJsonObject {
+            put("id", "op-fc-1")
+            put("negocio_id", "neg-1")
+            put("monto", 19.9)
+            put("estado", "SIN_ASIGNAR")
+            put("fecha_hora", 1_700_000_000_000L)
+            put("fecha_creacion", 1_700_000_001_234L)
+        }
+        val parseada = RealtimeSyncManager.parsearOperacionDesdeRecord(record)
+        assertEquals(1_700_000_001_234L, parseada?.fechaCreacion)
     }
 
     @Test

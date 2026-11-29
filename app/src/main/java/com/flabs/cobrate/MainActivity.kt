@@ -187,6 +187,8 @@ class MainActivity : ComponentActivity() {
         com.flabs.cobrate.features.operaciones.AsignacionPreferencia.init(applicationContext)
         // Carga el estado operativo global (CAPA 57)
         EstadoOperativoStore.init(applicationContext)
+        // Registro persistente de operaciones ya avisadas (CAPA 65)
+        com.flabs.cobrate.core.logic.RegistroAvisos.init(applicationContext)
 
         // Comprobación de versión en segundo plano; si ya se sabe que esta versión no es compatible, se bloquea de inmediato.
         com.flabs.cobrate.features.actualizacion.ActualizacionStore.iniciar(applicationContext)

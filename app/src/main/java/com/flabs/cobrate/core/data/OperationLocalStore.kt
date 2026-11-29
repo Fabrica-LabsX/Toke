@@ -75,7 +75,8 @@ private fun Operacion.aDto(): OperacionLocalDto =
         origen = origen.aTag(),
         fechaHora = fechaHora,
         historial = historial.map { it.aDto() },
-        pagador = pagador
+        pagador = pagador,
+        fechaCreacion = fechaCreacion
     )
 
 /** Representa el [OrigenOperacion] como un tag para persistencia. */
@@ -102,7 +103,8 @@ private fun OperacionLocalDto.aModelo(): Operacion? {
         origen = origenParsed,
         fechaHora = fechaHora,
         historial = historial.map { it.aModelo() },
-        pagador = pagador
+        pagador = pagador,
+        fechaCreacion = fechaCreacion
     )
 }
 

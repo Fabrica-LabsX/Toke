@@ -46,6 +46,8 @@ class CobroPushWorker(
         InMemoryOperationStore.init(applicationContext)
         ConfiguracionDeVozStore.init(applicationContext)
         PlanStore.init(applicationContext)
+        RegistroAvisos.init(applicationContext)
+        RegistroAvisos.asegurarCargado(applicationContext)
 
         val sesion = withTimeoutOrNull(ESPERA_SESION_MS) {
             RelacionCuentaNegocioStore.listo.first { it }
@@ -132,9 +134,9 @@ class CobroPushWorker(
         LogSeguro.d(TAG, "Operación $opTag recuperada (estado=${operacion.estado})")
         InMemoryOperationStore.aplicarCambioRemotoRealtime(operacion)
 
-        val resNotif = OperationNotifier.notificar(applicationContext, operacion)
+        val resNotif = OperationNotifier.notificar(applicationContext, operacion, esEventoEnVivo = true)
         if (resNotif != ResultadoNotificacion.MOSTRADA && resNotif != ResultadoNotificacion.DUPLICADO) {
-            // Si no corresponde avisar (dueño, relación inactiva, permiso/canal), retiramos el aviso genérico.
+            // Si no corresponde avisar (antigua, dueño, relación inactiva, permiso/canal), retiramos el aviso genérico.
             AndroidNotifier.cancelar(applicationContext, AndroidNotifier.notifIdParaOperacion(operacionId))
             RegistroAvisos.liberarEnCurso(operacionId)
         }

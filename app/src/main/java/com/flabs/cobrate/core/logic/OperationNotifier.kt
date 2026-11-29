@@ -25,25 +25,55 @@ enum class ResultadoNotificacion {
     RELACION_INACTIVA,
     NO_DESTINATARIO,
     ESTADO_NO_NOTIFICABLE,
+    OPERACION_ANTIGUA,
+    CARGA_NO_VIVA,
     SIN_PERMISO_NOTIFICACIONES,
     CANAL_SILENCIADO,
 }
 
 /**
  * Orquestador de avisos al usuario (Android, Voz, Vibración) tras una operación exitosa.
- * CAPA-REALTIME paso 2.
+ * CAPA-REALTIME paso 2 + CAPA 65 (P2).
  */
 object OperationNotifier {
     private const val TAG = "OperationNotifier"
+    const val VENTANA_AVISO_MS: Long = 10 * 60 * 1000L
 
     private var ttsSpeaker: TtsSpeaker? = null
+
+    /** Verifica si la operación está dentro de la ventana de [VENTANA_AVISO_MS] (10 min). */
+    internal fun esOperacionRecienteParaAviso(
+        operacion: Operacion,
+        ahoraMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        val marcaCreacion = operacion.fechaCreacion ?: operacion.fechaHora
+        return (ahoraMs - marcaCreacion) <= VENTANA_AVISO_MS
+    }
 
     /**
      * Dispara los avisos correspondientes para una operación y devuelve un [ResultadoNotificacion]
      * explícito para coordinar reintentos y deduplicación entre FCM y Realtime.
+     * Solo notifica cuando [esEventoEnVivo] es true (INSERT Realtime o push FCM) y dentro de 10 min.
      */
-    fun notificar(context: Context, operacion: Operacion): ResultadoNotificacion {
+    fun notificar(
+        context: Context,
+        operacion: Operacion,
+        esEventoEnVivo: Boolean = true,
+        ahoraMs: Long = System.currentTimeMillis()
+    ): ResultadoNotificacion {
         val opTag = operacion.id.take(8)
+        RegistroAvisos.init(context)
+
+        if (!esEventoEnVivo) {
+            LogSeguro.d(TAG, "Notificación omitida ($opTag): carga inicial/sincronización, no evento en vivo")
+            return ResultadoNotificacion.CARGA_NO_VIVA
+        }
+
+        if (!esOperacionRecienteParaAviso(operacion, ahoraMs)) {
+            LogSeguro.d(TAG, "Notificación omitida ($opTag): operación supera ventana de 10 min")
+            return ResultadoNotificacion.OPERACION_ANTIGUA
+        }
+
         if (!EstadoOperativoStore.encendido.value) {
             LogSeguro.d(TAG, "Notificación omitida ($opTag): TOKE apagado")
             return ResultadoNotificacion.APAGADO

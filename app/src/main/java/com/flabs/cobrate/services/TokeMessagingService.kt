@@ -48,6 +48,7 @@ class TokeMessagingService : FirebaseMessagingService() {
         CuentaStore.init(this)
         NegocioStore.init(this)
         RelacionCuentaNegocioStore.init(this)
+        RegistroAvisos.init(this)
     }
 
     override fun onNewToken(token: String) {
@@ -90,6 +91,16 @@ class TokeMessagingService : FirebaseMessagingService() {
                 }
                 val operacionId = data["operacion_id"] ?: return
                 val opTag = operacionId.take(8)
+
+                val ahoraMs = System.currentTimeMillis()
+                val enviadoMs = data["fecha_creacion"]?.toLongOrNull()
+                    ?: remoteMessage.sentTime.takeIf { it > 0L }
+                if (enviadoMs != null && ahoraMs - enviadoMs > com.flabs.cobrate.core.logic.OperationNotifier.VENTANA_AVISO_MS) {
+                    LogSeguro.d(TAG, "Push de cobro omitido ($opTag): supera ventana de 10 min")
+                    return
+                }
+
+                RegistroAvisos.asegurarCargadoSync(this)
 
                 if (!RegistroAvisos.intentarIniciar(operacionId)) {
                     LogSeguro.d(TAG, "Deduplicación aplicada en FCM: $opTag ya completado o en curso")

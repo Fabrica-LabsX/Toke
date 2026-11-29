@@ -316,6 +316,7 @@ class TokeNotificationListenerService : NotificationListenerService() {
             }
         }
 
+        val ahoraOperacion = System.currentTimeMillis()
         val operacion = Operacion(
             id = UUID.randomUUID().toString(),
             negocioId = negocioIdResuelto,
@@ -325,9 +326,10 @@ class TokeNotificationListenerService : NotificationListenerService() {
             monto = monto,
             estado = EstadoOperacion.SIN_ASIGNAR,
             origen = OrigenOperacion.Detectada(evento.id),
-            fechaHora = System.currentTimeMillis(),
-            historial = listOf(CambioDeEstado(System.currentTimeMillis(), EstadoOperacion.SIN_ASIGNAR)),
-            pagador = pagadorDetectado ?: com.flabs.cobrate.core.logic.PagadorExtractor.extraer(evento.titulo, evento.texto)
+            fechaHora = ahoraOperacion,
+            historial = listOf(CambioDeEstado(ahoraOperacion, EstadoOperacion.SIN_ASIGNAR)),
+            pagador = pagadorDetectado ?: com.flabs.cobrate.core.logic.PagadorExtractor.extraer(evento.titulo, evento.texto),
+            fechaCreacion = ahoraOperacion
         )
 
         val trabajadoresActivos = RelacionCuentaNegocioStore.relaciones

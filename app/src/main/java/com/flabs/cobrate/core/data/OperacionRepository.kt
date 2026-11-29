@@ -404,7 +404,7 @@ private fun Operacion.toDto(fechaCreacion: Long? = null) = OperacionRepository.O
     origenTipo = "DETECTADA",
     origenEventoId = (origen as? OrigenOperacion.Detectada)?.eventoId,
     fechaHora = fechaHora,
-    fechaCreacion = fechaCreacion,
+    fechaCreacion = fechaCreacion ?: this.fechaCreacion,
     pagador = pagador
 )
 
@@ -425,7 +425,8 @@ private fun OperacionRepository.OperacionDto.toDomain(historial: List<OperacionR
     origen = OrigenOperacion.Detectada(origenEventoId ?: ""),
     fechaHora = fechaHora,
     historial = historial.map { it.toDomain() }.sortedBy { it.timestamp },
-    pagador = pagador
+    pagador = pagador,
+    fechaCreacion = fechaCreacion
 )
 
 private fun OperacionRepository.CambioDeEstadoDto.toDomain() = CambioDeEstado(

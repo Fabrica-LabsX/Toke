@@ -406,8 +406,10 @@ internal object RealtimeSyncManager {
                         InMemoryOperationStore.refrescarUna(id)
                         InMemoryOperationStore.operaciones.value.find { it.id == id }
                     }
-                    if (opParaNotificar != null) {
-                        OperationNotifier.notificar(context, opParaNotificar)
+                    // CAPA 65 (P2): solo INSERT en vivo por Realtime (o push FCM) dispara notificación y voz.
+                    if (action is PostgresAction.Insert && opParaNotificar != null) {
+                        com.flabs.cobrate.core.logic.RegistroAvisos.asegurarCargado(context)
+                        OperationNotifier.notificar(context, opParaNotificar, esEventoEnVivo = true)
                     }
                     // Reconciliación en segundo plano para completar historial sin bloquear ni sobrescribir si falla
                     if (opDirecta != null) {
@@ -439,6 +441,7 @@ internal object RealtimeSyncManager {
             ?: (baseLocal?.origen as? OrigenOperacion.Detectada)?.eventoId
             ?: ""
         val pagador = record["notif_snapshot_titulo"]?.jsonPrimitive?.contentOrNull ?: baseLocal?.pagador
+        val fechaCreacion = record["fecha_creacion"]?.jsonPrimitive?.longOrNull ?: baseLocal?.fechaCreacion
         val historial = baseLocal?.historial ?: listOf(CambioDeEstado(fechaHora, estado))
 
         return Operacion(
@@ -453,6 +456,7 @@ internal object RealtimeSyncManager {
             fechaHora = fechaHora,
             historial = historial,
             pagador = pagador,
+            fechaCreacion = fechaCreacion,
         )
     }
 

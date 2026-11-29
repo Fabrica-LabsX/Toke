@@ -26,7 +26,9 @@ data class Operacion(
     val fechaHora: Long,
     val historial: List<CambioDeEstado> = emptyList(),
     // Nombre de quien pagó, tal como lo muestra la billetera (puede venir censurado: "Juan P*").
-    val pagador: String? = null
+    val pagador: String? = null,
+    // Marca de creación en servidor (epoch ms) para filtrar avisos antiguos (P2).
+    val fechaCreacion: Long? = null
 )
 
 /** Estados posibles de una operación de cobro. */

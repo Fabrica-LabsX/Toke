@@ -457,6 +457,7 @@ private fun Operacion.aDto(ownerId: String?, estadoSincronizacion: EstadoSincron
     fechaHora = fechaHora,
     historial = historial.map { it.aDto() },
     pagador = pagador,
+    fechaCreacion = fechaCreacion,
     ownerId = ownerId,
     estadoSincronizacion = estadoSincronizacion.name
 )
@@ -483,7 +484,8 @@ private fun OperacionLocalDto.aModeloConElementoPendiente(): ElementoPendiente? 
         origen = origenParsed,
         fechaHora = fechaHora,
         historial = historial.map { it.aModelo() },
-        pagador = pagador
+        pagador = pagador,
+        fechaCreacion = fechaCreacion
     )
     val estadoSinc = runCatching { EstadoSincronizacion.valueOf(estadoSincronizacion) }
         .getOrDefault(EstadoSincronizacion.ESPERANDO_RED)
