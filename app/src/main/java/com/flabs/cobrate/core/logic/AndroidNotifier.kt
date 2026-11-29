@@ -35,6 +35,9 @@ object AndroidNotifier {
     private const val CHANNEL_EVENTOS_ID = "toke_eventos"
     private const val CHANNEL_EVENTOS_NOMBRE = "Eventos de TOKE"
 
+    private const val CHANNEL_COBROS_ID = "toke_cobros"
+    private const val CHANNEL_COBROS_NOMBRE = "Cobros recibidos"
+
     private const val CHANNEL_RUNNING_ID = "toke_running"
     private const val CHANNEL_RUNNING_NOMBRE = "TOKE en ejecución"
 
@@ -47,6 +50,70 @@ object AndroidNotifier {
 
     @Volatile
     private var canalesDeclarados = false
+
+    /** ID determinista y único por operación para que cobros consecutivos no se sobrescriban. */
+    fun notifIdParaOperacion(operacionId: String): Int =
+        10_000 + (operacionId.hashCode() and 0x7FFFFFFF) % 1_000_000
+
+    enum class EstadoCanalCobros { HABILITADO, NOTIFICACIONES_DESACTIVADAS, CANAL_SILENCIADO }
+
+    /** Verifica si el sistema y el canal de cobros permiten mostrar avisos visibles. */
+    fun diagnosticarCanalCobros(context: Context): EstadoCanalCobros {
+        val appContext = context.applicationContext
+        declararCanales(appContext)
+        if (!NotificationManagerCompat.from(appContext).areNotificationsEnabled()) {
+            return EstadoCanalCobros.NOTIFICACIONES_DESACTIVADAS
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = appContext.getSystemService(NotificationManager::class.java)
+            val canal = manager?.getNotificationChannel(CHANNEL_COBROS_ID)
+            if (canal != null && canal.importance == NotificationManager.IMPORTANCE_NONE) {
+                return EstadoCanalCobros.CANAL_SILENCIADO
+            }
+        }
+        return EstadoCanalCobros.HABILITADO
+    }
+
+    /** Publica una notificación de cobro de prioridad alta identificada por [operacionId]. */
+    fun mostrarCobro(context: Context, titulo: String, texto: String, operacionId: String) {
+        val appContext = context.applicationContext
+        declararCanales(appContext)
+
+        val intent = Intent(appContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val notifId = notifIdParaOperacion(operacionId)
+        val pendingIntent = PendingIntent.getActivity(
+            appContext,
+            notifId,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notificacion = NotificationCompat.Builder(appContext, CHANNEL_COBROS_ID)
+            .setSmallIcon(com.flabs.cobrate.R.drawable.ic_stat_toke)
+            .setContentTitle(titulo)
+            .setContentText(texto)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(texto))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .build()
+
+        notificarSeguro(appContext, notifId, notificacion)
+    }
+
+    /** Aviso genérico inmediato (sin datos sensibles) que luego es actualizado en el mismo [notifIdParaOperacion]. */
+    fun mostrarCobroGenerico(context: Context, operacionId: String) {
+        mostrarCobro(
+            context = context,
+            titulo = "Nuevo pago recibido",
+            texto = "Confirmando detalle del cobro…",
+            operacionId = operacionId
+        )
+    }
 
     /**
      * Dispara una notificación local estándar.
@@ -284,6 +351,19 @@ object AndroidNotifier {
                 CHANNEL_EVENTOS_NOMBRE,
                 NotificationManager.IMPORTANCE_DEFAULT
             )
+            manager.createNotificationChannel(canal)
+        }
+
+        // 1b. Canal de Cobros (High: sonido, vibración y aviso emergente; respeta cambios del usuario)
+        if (manager.getNotificationChannel(CHANNEL_COBROS_ID) == null) {
+            val canal = NotificationChannel(
+                CHANNEL_COBROS_ID,
+                CHANNEL_COBROS_NOMBRE,
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                enableVibration(true)
+                enableLights(true)
+            }
             manager.createNotificationChannel(canal)
         }
 

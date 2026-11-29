@@ -6,6 +6,7 @@ package com.flabs.cobrate.features.worker
 import com.flabs.cobrate.core.model.EstadoOperacion
 import com.flabs.cobrate.core.model.Operacion
 import com.flabs.cobrate.features.business.ResumenDelDia
+import com.flabs.cobrate.features.operaciones.AsignacionLogica
 import com.flabs.cobrate.features.reportes.PeriodoReporte
 import com.flabs.cobrate.features.reportes.ReportesLogica
 import java.util.TimeZone
@@ -14,15 +15,20 @@ import java.util.TimeZone
 object ResumenHoy {
 
     /** Dueño o administrador: todos los cobros del negocio de hoy. */
-    fun delNegocio(operaciones: List<Operacion>, ahora: Long, zona: TimeZone = TimeZone.getDefault()): ResumenDelDia {
+    fun delNegocio(
+        operaciones: List<Operacion>,
+        ahora: Long,
+        zona: TimeZone = TimeZone.getDefault(),
+        asignacionHabilitada: Boolean = true,
+    ): ResumenDelDia {
         val hoy = ReportesLogica.filtrar(operaciones, PeriodoReporte.DIA, ahora, zona)
         val total = hoy.sumOf { it.monto }
         return ResumenDelDia(
             totalDelDia = total,
             numeroDeOperaciones = hoy.size,
-            operacionesPendientes = hoy.count { it.estado == EstadoOperacion.SIN_ASIGNAR },
+            operacionesPendientes = hoy.count { AsignacionLogica.esPendienteDeAsignar(it.estado, asignacionHabilitada) },
             promedioDelDia = if (hoy.isEmpty()) 0.0 else total / hoy.size,
-            pagosRecibidos = hoy.count { it.estado != EstadoOperacion.SIN_ASIGNAR },
+            pagosRecibidos = hoy.count { AsignacionLogica.debeMostrarComoRecibido(it.estado, asignacionHabilitada) },
         )
     }
 
@@ -35,6 +41,7 @@ object ResumenHoy {
         miCuentaId: String?,
         ahora: Long,
         zona: TimeZone = TimeZone.getDefault(),
+        asignacionHabilitada: Boolean = true,
     ): ResumenDelDia {
         val hoy = ReportesLogica.filtrar(operaciones, PeriodoReporte.DIA, ahora, zona)
         val mios = hoy.filter { it.trabajadorAsignadoId != null && it.trabajadorAsignadoId == miCuentaId }
@@ -42,7 +49,7 @@ object ResumenHoy {
         return ResumenDelDia(
             totalDelDia = total,
             numeroDeOperaciones = mios.size,
-            operacionesPendientes = hoy.count { it.estado == EstadoOperacion.SIN_ASIGNAR },
+            operacionesPendientes = hoy.count { AsignacionLogica.esPendienteDeAsignar(it.estado, asignacionHabilitada) },
             promedioDelDia = if (mios.isEmpty()) 0.0 else total / mios.size,
             pagosRecibidos = mios.size,
         )

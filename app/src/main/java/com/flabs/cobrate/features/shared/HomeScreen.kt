@@ -234,12 +234,13 @@ private fun HomeScreenContent(
     }
 
     val esTrabajador = rolActivo == RolCuentaNegocio.TRABAJADOR && negocio?.dueñoCuentaId != uid
+    val asignacionHabilitada = com.flabs.cobrate.features.operaciones.rememberAsignacionHabilitada()
     // Solo cobros de hoy: el dueño ve los del negocio y el trabajador los que le asignaron a él.
-    val resumen = remember(operaciones, negocio, esTrabajador, uid) {
+    val resumen = remember(operaciones, negocio, esTrabajador, uid, asignacionHabilitada) {
         val delNegocio = operaciones.filter { it.negocioId == negocio?.id }
         val ahora = System.currentTimeMillis()
-        if (esTrabajador) com.flabs.cobrate.features.worker.ResumenHoy.delTrabajador(delNegocio, uid, ahora)
-        else com.flabs.cobrate.features.worker.ResumenHoy.delNegocio(delNegocio, ahora)
+        if (esTrabajador) com.flabs.cobrate.features.worker.ResumenHoy.delTrabajador(delNegocio, uid, ahora, asignacionHabilitada = asignacionHabilitada)
+        else com.flabs.cobrate.features.worker.ResumenHoy.delNegocio(delNegocio, ahora, asignacionHabilitada = asignacionHabilitada)
     }
     // Cuota del plan Free: solo la ve quien administra (el trabajador no ve la del negocio).
     val planEstado by com.flabs.cobrate.features.planes.PlanStore.estado.collectAsState()
@@ -254,7 +255,6 @@ private fun HomeScreenContent(
         com.flabs.cobrate.features.planes.CuotaAgotadaDialogo(onCerrar = { avisoCuotaVisto = true })
     }
     // Los pagos por asignar solo existen con 2 o más trabajadores activos en el negocio.
-    val asignacionHabilitada = com.flabs.cobrate.features.operaciones.rememberAsignacionHabilitada()
     val hayPendientes = asignacionHabilitada && resumen.operacionesPendientes > 0
     // Panel del trabajador: su último cobro (el que le asignaron o reclamó), sin importar el día.
     val ultimoCobro = remember(operaciones, negocio, uid) {

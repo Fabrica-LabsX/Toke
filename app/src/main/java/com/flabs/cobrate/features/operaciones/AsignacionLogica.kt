@@ -10,6 +10,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.flabs.cobrate.core.data.NegocioStore
 import com.flabs.cobrate.core.data.RelacionCuentaNegocioStore
+import com.flabs.cobrate.core.model.EstadoOperacion
 import com.flabs.cobrate.core.model.EstadoRelacion
 import com.flabs.cobrate.core.model.RolCuentaNegocio
 import com.flabs.cobrate.features.planes.PlanStore
@@ -31,6 +32,14 @@ object AsignacionLogica {
      */
     fun habilitada(localesActivos: Int, servidor: Int?, activadaPorElDueno: Boolean = true): Boolean =
         activadaPorElDueno && maxOf(localesActivos, servidor ?: 0) >= MIN_TRABAJADORES
+
+    /** Regla centralizada de presentación: con 0 o 1 trabajador (o asignación apagada), todo cobro se presenta como "Recibido". */
+    fun debeMostrarComoRecibido(estado: EstadoOperacion, asignacionHabilitada: Boolean): Boolean =
+        estado != EstadoOperacion.SIN_ASIGNAR || !asignacionHabilitada
+
+    /** Solo es pendiente de asignar si su estado es SIN_ASIGNAR y la asignación está habilitada (2+ trabajadores). */
+    fun esPendienteDeAsignar(estado: EstadoOperacion, asignacionHabilitada: Boolean): Boolean =
+        estado == EstadoOperacion.SIN_ASIGNAR && asignacionHabilitada
 }
 
 /** Interruptor "Asignación de cobros" por negocio. Se guarda en este celular. */

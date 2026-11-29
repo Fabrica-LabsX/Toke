@@ -58,8 +58,8 @@ fun OperacionesScreen(
     var filtrosElegidos by remember { mutableStateOf(FiltrosOperaciones()) }
     val filtros = if (asignacionHabilitada) filtrosElegidos else filtrosElegidos.copy(pestana = PestanaOperaciones.TODAS)
 
-    val visibles = remember(operaciones, filtros) {
-        FiltroOperaciones.aplicar(operaciones, filtros, System.currentTimeMillis())
+    val visibles = remember(operaciones, filtros, asignacionHabilitada) {
+        FiltroOperaciones.aplicar(operaciones, filtros, System.currentTimeMillis(), asignacionHabilitada)
     }
     val porAsignar = remember(visibles, asignacionHabilitada) {
         if (asignacionHabilitada) visibles.filter { it.estado == EstadoOperacion.SIN_ASIGNAR } else emptyList()
@@ -68,7 +68,7 @@ fun OperacionesScreen(
         if (asignacionHabilitada) visibles.filter { it.estado != EstadoOperacion.SIN_ASIGNAR } else visibles
     }
     val totalPendientes = remember(operaciones, asignacionHabilitada) {
-        if (asignacionHabilitada) FiltroOperaciones.contarPendientes(operaciones) else 0
+        FiltroOperaciones.contarPendientes(operaciones, asignacionHabilitada)
     }
 
     Scaffold(

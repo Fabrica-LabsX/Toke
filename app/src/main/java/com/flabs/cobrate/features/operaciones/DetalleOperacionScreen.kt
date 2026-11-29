@@ -96,8 +96,9 @@ fun DetalleOperacionScreen(
                     it.estado == EstadoRelacion.ACTIVA
             }
         }
+        val asignacionHabilitada = rememberAsignacionHabilitada()
         val detalle = remember(
-            operacion, negocios, tituloNotificacion, trabajadoresActivos, trabajadoresReales,
+            operacion, negocios, tituloNotificacion, trabajadoresActivos, trabajadoresReales, asignacionHabilitada,
         ) {
             ConstructorDetalleOperacion.construir(
                 operacion = operacion,
@@ -106,6 +107,7 @@ fun DetalleOperacionScreen(
                 trabajadoresActivos = trabajadoresActivos,
                 nombreTrabajador = trabajadoresReales
                     .find { it.cuentaId == operacion.trabajadorAsignadoId }?.username,
+                asignacionHabilitada = asignacionHabilitada,
             )
         }
 

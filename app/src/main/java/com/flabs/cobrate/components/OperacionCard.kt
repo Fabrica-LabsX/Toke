@@ -41,6 +41,7 @@ fun OperacionCard(
     mostrarId: Boolean = false,
     accion: OperacionCardAccion? = null,
     asignadoPorNombre: String? = null,
+    asignacionHabilitada: Boolean = true,
     onClick: (() -> Unit)? = null,
 ) {
     Card(
@@ -104,7 +105,7 @@ fun OperacionCard(
 
                         Spacer(modifier = Modifier.height(6.dp))
 
-                        EstadoBadge(estado = operacion.estado)
+                        EstadoBadge(estado = operacion.estado, asignacionHabilitada = asignacionHabilitada)
                     }
                 }
 
@@ -190,15 +191,18 @@ private fun AvatarMedioPago(metodo: TipoMetodoCobro?) {
  * Badge de estado adaptativo conforme a Figma (Nodo 7:3000 claro / 7:3209 oscuro).
  */
 @Composable
-private fun EstadoBadge(estado: EstadoOperacion) {
-    val (bgColor, borderColor, textColor, label) = when (estado) {
-        EstadoOperacion.SIN_ASIGNAR -> Quadruple(
+private fun EstadoBadge(estado: EstadoOperacion, asignacionHabilitada: Boolean = true) {
+    val esPendiente = com.flabs.cobrate.features.operaciones.AsignacionLogica
+        .esPendienteDeAsignar(estado, asignacionHabilitada)
+    val (bgColor, borderColor, textColor, label) = if (esPendiente) {
+        Quadruple(
             MaterialTheme.colorScheme.surfaceVariant,
             MaterialTheme.colorScheme.outline,
             MaterialTheme.colorScheme.onSurfaceVariant,
             "Sin asignar",
         )
-        else -> Quadruple(
+    } else {
+        Quadruple(
             MaterialTheme.colorScheme.primaryContainer,
             MaterialTheme.colorScheme.primary,
             MaterialTheme.colorScheme.primary,

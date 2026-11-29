@@ -4,94 +4,130 @@
 package com.flabs.cobrate.core.logic
 
 import android.content.Context
-import android.util.Log
 import com.flabs.cobrate.core.data.ConfiguracionDeVozStore
 import com.flabs.cobrate.core.data.CuentaStore
 import com.flabs.cobrate.core.data.EstadoOperativoStore
+import com.flabs.cobrate.core.data.NegocioStore
 import com.flabs.cobrate.core.data.RelacionCuentaNegocioStore
 import com.flabs.cobrate.core.model.EstadoOperacion
 import com.flabs.cobrate.core.model.EstadoRelacion
 import com.flabs.cobrate.core.model.ModoVoz
 import com.flabs.cobrate.core.model.Operacion
+import com.flabs.cobrate.features.planes.PlanLogica
+import com.flabs.cobrate.features.planes.PlanStore
+
+/** Resultado explícito de intentar publicar el aviso de una operación. */
+enum class ResultadoNotificacion {
+    MOSTRADA,
+    DUPLICADO,
+    APAGADO,
+    SIN_SESION,
+    RELACION_INACTIVA,
+    NO_DESTINATARIO,
+    ESTADO_NO_NOTIFICABLE,
+    SIN_PERMISO_NOTIFICACIONES,
+    CANAL_SILENCIADO,
+}
 
 /**
  * Orquestador de avisos al usuario (Android, Voz, Vibración) tras una operación exitosa.
  * CAPA-REALTIME paso 2.
- *
- * Centraliza la lógica que antes vivía solo en TokeNotificationListenerService
- * para que pueda ser invocada también por RealtimeSyncManager ante eventos remotos.
  */
 object OperationNotifier {
     private const val TAG = "OperationNotifier"
 
-    // Ids de notificaciones internas (CAPA 13).
-    private const val NOTIF_PAGO_ASIGNADO = 1001
-    private const val NOTIF_PAGO_SIN_ASIGNAR = 1002
-
     private var ttsSpeaker: TtsSpeaker? = null
 
     /**
-     * Dispara los avisos correspondientes para una operación.
-     * Evita duplicar lógica entre el detector local y el listener remoto.
+     * Dispara los avisos correspondientes para una operación y devuelve un [ResultadoNotificacion]
+     * explícito para coordinar reintentos y deduplicación entre FCM y Realtime.
      */
-    fun notificar(context: Context, operacion: Operacion) {
+    fun notificar(context: Context, operacion: Operacion): ResultadoNotificacion {
+        val opTag = operacion.id.take(8)
         if (!EstadoOperativoStore.encendido.value) {
-            LogSeguro.d(TAG, "Notificación omitida porque TOKE está apagado a nivel global")
-            return
+            LogSeguro.d(TAG, "Notificación omitida ($opTag): TOKE apagado")
+            return ResultadoNotificacion.APAGADO
         }
 
-        // C10: Solo notificamos si la relación del usuario con este negocio es ACTIVA.
-        // Si está PAUSADA o EXPULSADA, el evento se procesa en el Store pero no se alerta al usuario.
-        val cuentaId = CuentaStore.sesionActual.value?.id ?: return
-        val relacion = RelacionCuentaNegocioStore.relaciones.value.find { 
-            it.cuentaId == cuentaId && it.negocioId == operacion.negocioId 
+        val cuentaId = CuentaStore.sesionActual.value?.id
+        if (cuentaId == null) {
+            LogSeguro.w(TAG, "Notificación omitida ($opTag): sin sesión activa", null)
+            return ResultadoNotificacion.SIN_SESION
         }
-        
+
+        val relacion = RelacionCuentaNegocioStore.relaciones.value.find {
+            it.cuentaId == cuentaId && it.negocioId == operacion.negocioId
+        }
         if (relacion?.estado != EstadoRelacion.ACTIVA) {
-            LogSeguro.d(TAG, "Notificación omitida por estado de relación: ${relacion?.estado}")
-            return
+            LogSeguro.d(TAG, "Notificación omitida ($opTag): relación=${relacion?.estado}")
+            return ResultadoNotificacion.RELACION_INACTIVA
         }
 
         // El "pago confirmado" (notificación y voz) es para el trabajador o colaborador; el dueño solo
-        // recibe los avisos de "esperando red" y "cobro no enviado", que salen de otro lado.
-        val esDueno = com.flabs.cobrate.core.data.NegocioStore.negocios.value
+        // recibe los avisos de "esperando red" y "cobro no enviado".
+        val esDueno = NegocioStore.negocios.value
             .find { it.id == operacion.negocioId }?.dueñoCuentaId == cuentaId
         if (!DestinatarioAviso.avisaPagoConfirmado(esDueno)) {
-            LogSeguro.d(TAG, "Pago confirmado no se avisa al dueño del negocio")
-            return
+            LogSeguro.d(TAG, "Notificación omitida ($opTag): dueño del negocio")
+            return ResultadoNotificacion.NO_DESTINATARIO
+        }
+
+        if (operacion.estado != EstadoOperacion.ASIGNADA && operacion.estado != EstadoOperacion.SIN_ASIGNAR) {
+            LogSeguro.d(TAG, "Notificación omitida ($opTag): estado=${operacion.estado}")
+            return ResultadoNotificacion.ESTADO_NO_NOTIFICABLE
+        }
+
+        if (RegistroAvisos.yaCompletado(operacion.id)) {
+            LogSeguro.d(TAG, "Deduplicación aplicada ($opTag): ya notificada")
+            return ResultadoNotificacion.DUPLICADO
+        }
+
+        if (!PermisoPublicarNotificaciones.estaConcedido(context)) {
+            LogSeguro.w(TAG, "Permiso POST_NOTIFICATIONS denegado ($opTag)", null)
+            return ResultadoNotificacion.SIN_PERMISO_NOTIFICACIONES
+        }
+
+        when (AndroidNotifier.diagnosticarCanalCobros(context)) {
+            AndroidNotifier.EstadoCanalCobros.NOTIFICACIONES_DESACTIVADAS -> {
+                LogSeguro.w(TAG, "Notificaciones deshabilitadas en sistema ($opTag)", null)
+                return ResultadoNotificacion.SIN_PERMISO_NOTIFICACIONES
+            }
+            AndroidNotifier.EstadoCanalCobros.CANAL_SILENCIADO -> {
+                LogSeguro.w(TAG, "Canal de cobros silenciado por el usuario en Android ($opTag)", null)
+                return ResultadoNotificacion.CANAL_SILENCIADO
+            }
+            AndroidNotifier.EstadoCanalCobros.HABILITADO -> Unit
         }
 
         val monto = operacion.monto
         val modoCauteloso = ConfiguracionDeVozStore.configuracion.value.modo == ModoVoz.CAUTELOSO ||
-            !com.flabs.cobrate.features.planes.PlanLogica.puedeVozBasica(com.flabs.cobrate.features.planes.PlanStore.plan)
+            !PlanLogica.puedeVozBasica(PlanStore.plan)
 
-        // 1. Notificación de Android (CAPA 13)
-        when (operacion.estado) {
-            EstadoOperacion.ASIGNADA -> {
-                val contenido = NotificacionesInternas.notificacionPagoAsignado(monto, modoCauteloso)
-                AndroidNotifier.mostrar(context, contenido.titulo, contenido.texto, NOTIF_PAGO_ASIGNADO)
-            }
-            EstadoOperacion.SIN_ASIGNAR -> {
-                val contenido = NotificacionesInternas.notificacionPagoSinAsignar(monto, modoCauteloso)
-                AndroidNotifier.mostrar(context, contenido.titulo, contenido.texto, NOTIF_PAGO_SIN_ASIGNAR)
-            }
-            else -> return
+        val contenido = if (operacion.estado == EstadoOperacion.ASIGNADA) {
+            NotificacionesInternas.notificacionPagoAsignado(monto, modoCauteloso)
+        } else {
+            NotificacionesInternas.notificacionPagoSinAsignar(monto, modoCauteloso)
         }
 
-        // 2. Voz y Vibración (CAPA 14+)
+        AndroidNotifier.mostrarCobro(context, contenido.titulo, contenido.texto, operacion.id)
+        RegistroAvisos.marcarCompletado(operacion.id)
+        LogSeguro.d(TAG, "Notificación publicada en Android ($opTag, estado=${operacion.estado})")
+
+        // Voz y Vibración (CAPA 14+)
         val configGuardada = ConfiguracionDeVozStore.configuracion.value
-        // En el plan Free la voz es Cauteloso aunque quedara guardado otro modo.
-        val config = if (com.flabs.cobrate.features.planes.PlanLogica.puedeVozBasica(com.flabs.cobrate.features.planes.PlanStore.plan)) configGuardada
-        else configGuardada.copy(modo = com.flabs.cobrate.core.model.ModoVoz.CAUTELOSO)
+        val config = if (PlanLogica.puedeVozBasica(PlanStore.plan)) configGuardada
+        else configGuardada.copy(modo = ModoVoz.CAUTELOSO)
         if (config.vibrarAlAnunciar) {
             vibrar(context)
         }
-        
+
         if (config.activada) {
             val billetera = operacion.metodoPago?.name?.lowercase()?.replaceFirstChar { it.uppercase() }
             val frase = VoicePhraseBuilder.construirFrase(config, monto, billetera = billetera)
             obtenerSpeaker(context).hablar(frase, config.velocidad)
         }
+
+        return ResultadoNotificacion.MOSTRADA
     }
 
     private fun obtenerSpeaker(context: Context): TtsSpeaker {

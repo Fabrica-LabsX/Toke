@@ -44,8 +44,13 @@ class ConstructorDetalleOperacionTest {
     @Test
     fun recibidoDependeDelEstado() {
         assertTrue(ConstructorDetalleOperacion.construir(op(), null, null, 0, null).recibido)
-        assertFalse(
+        // Con 0 o 1 trabajadores no existe cola de asignación: SIN_ASIGNAR se muestra como Recibido.
+        assertTrue(
             ConstructorDetalleOperacion.construir(op(estado = EstadoOperacion.SIN_ASIGNAR), null, null, 0, null).recibido,
+        )
+        // Con 2+ trabajadores activos, SIN_ASIGNAR sigue pendiente por asignar.
+        assertFalse(
+            ConstructorDetalleOperacion.construir(op(estado = EstadoOperacion.SIN_ASIGNAR), null, null, 2, null).recibido,
         )
     }
 

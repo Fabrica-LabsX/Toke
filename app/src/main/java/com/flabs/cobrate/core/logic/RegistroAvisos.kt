@@ -7,11 +7,50 @@ import java.util.Collections
 
 /**
  * Registro en memoria para evitar notificaciones duplicadas entre Realtime y FCM Push (CAPA 53).
- * Mantiene hasta un máximo de 200 IDs (el más antiguo sale primero).
+ * Mantiene un conjunto de operaciones en curso y hasta [MAX_CAPACIDAD] IDs completados.
  */
 object RegistroAvisos {
     private const val MAX_CAPACIDAD = 200
     private val avisados = Collections.synchronizedList(mutableListOf<String>())
+    private val enCurso = Collections.synchronizedSet(mutableSetOf<String>())
+
+    /**
+     * Intenta reservar [id] para procesarlo sin duplicar trabajo concurrente.
+     * Devuelve false si ya está completado o en curso; true si se reservó.
+     */
+    fun intentarIniciar(id: String): Boolean {
+        synchronized(avisados) {
+            if (avisados.contains(id) || enCurso.contains(id)) {
+                return false
+            }
+            enCurso.add(id)
+            return true
+        }
+    }
+
+    /** Marca [id] como completado definitivamente tras publicar el aviso con éxito. */
+    fun marcarCompletado(id: String) {
+        synchronized(avisados) {
+            enCurso.remove(id)
+            if (!avisados.contains(id)) {
+                if (avisados.size >= MAX_CAPACIDAD) {
+                    avisados.removeAt(0)
+                }
+                avisados.add(id)
+            }
+        }
+    }
+
+    /** Libera [id] de enCurso tras un fallo recuperable para permitir un reintento posterior. */
+    fun liberarEnCurso(id: String) {
+        synchronized(avisados) {
+            enCurso.remove(id)
+        }
+    }
+
+    fun yaCompletado(id: String): Boolean = synchronized(avisados) { avisados.contains(id) }
+
+    fun estaEnCurso(id: String): Boolean = synchronized(avisados) { enCurso.contains(id) }
 
     /** Devuelve true si la operación ya fue avisada anteriormente. Si no, la registra y devuelve false. */
     fun yaNotificadoOAgregar(id: String): Boolean {
@@ -31,6 +70,7 @@ object RegistroAvisos {
     fun limpiar() {
         synchronized(avisados) {
             avisados.clear()
+            enCurso.clear()
         }
     }
 }

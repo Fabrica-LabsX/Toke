@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -25,12 +26,14 @@ import kotlinx.coroutines.withContext
  * Listener de cambios en tiempo real para la tabla 'operaciones'.
  * CAPA-REALTIME paso 2.
  *
- * Singleton que gestiona múltiples canales de Realtime (uno por negocio)
- * y emite todos los eventos capturados en un flujo compartido de forma concurrente y segura.
+ * Singleton que gestiona múltiples canales de Realtime (uno por negocio),
+ * registra `postgresChangeFlow` ANTES de llamar a `subscribe()` y reintenta
+ * con backoff controlado ante fallos de suscripción.
  */
 internal object OperacionesRealtimeListener {
 
     private const val TAG = "OperacionesRealtime"
+    private const val MAX_REINTENTOS_SUSCRIPCION = 3
     private var job = SupervisorJob()
     private var scope = CoroutineScope(job + Dispatchers.IO)
     private val channels = mutableMapOf<String, RealtimeChannel>()
@@ -44,8 +47,17 @@ internal object OperacionesRealtimeListener {
         channels.keys.toSet()
     }
 
+    /** Devuelve los IDs de [negocioIds] cuyo canal falta o no está en estado SUBSCRIBED. */
+    fun canalesNoSuscritos(negocioIds: Set<String>): Set<String> = synchronized(channels) {
+        negocioIds.filter { id ->
+            val ch = channels[id]
+            ch == null || ch.status.value != RealtimeChannel.Status.SUBSCRIBED
+        }.toSet()
+    }
+
     /**
      * Inicia la suscripción al canal de Realtime para un negocio de forma atómica.
+     * Registra el flujo `postgresChangeFlow` antes de invocar `subscribe()`.
      */
     fun iniciarEscucha(negocioId: String) {
         val newChannel = synchronized(channels) {
@@ -56,27 +68,72 @@ internal object OperacionesRealtimeListener {
             channel
         }
 
-        scope.launch {
-            runCatching {
-                newChannel.postgresChangeFlow<PostgresAction>(schema = "public") {
-                    table = "operaciones"
-                    filter("negocio_id", FilterOperator.EQ, negocioId)
-                }.collect { action ->
-                    _eventos.emit(action)
-                }
-            }.onFailure { e ->
-                if (e is CancellationException) throw e
-                LogSeguro.w(TAG, "Error en flujo Realtime para operaciones del negocio $negocioId", e)
-            }
+        val negTag = negocioId.take(8)
+
+        // Registrar postgresChangeFlow antes de subscribe()
+        val changeFlow = newChannel.postgresChangeFlow<PostgresAction>(schema = "public") {
+            table = "operaciones"
+            filter("negocio_id", FilterOperator.EQ, negocioId)
         }
 
         scope.launch {
             runCatching {
-                newChannel.subscribe()
+                changeFlow.collect { action ->
+                    _eventos.emit(action)
+                }
             }.onFailure { e ->
-                LogSeguro.w(TAG, "Error al suscribirse al canal operaciones_$negocioId", e)
+                if (e is CancellationException) throw e
+                LogSeguro.w(TAG, "Error en flujo Realtime para operaciones ($negTag)", e)
             }
         }
+
+        scope.launch {
+            newChannel.status.collect { st ->
+                LogSeguro.d(TAG, "Canal operaciones_$negTag estado=$st")
+            }
+        }
+
+        scope.launch {
+            suscribirConReintentos(newChannel, negTag)
+        }
+    }
+
+    /** Reestablece un canal cuyo estado dejó de estar SUBSCRIBED. */
+    fun resuscribir(negocioId: String) {
+        val anterior = synchronized(channels) {
+            val ch = channels[negocioId]
+            if (ch != null && ch.status.value == RealtimeChannel.Status.SUBSCRIBED) {
+                return
+            }
+            channels.remove(negocioId)
+        }
+        if (anterior != null) {
+            scope.launch {
+                runCatching { anterior.unsubscribe() }
+                iniciarEscucha(negocioId)
+            }
+        } else {
+            iniciarEscucha(negocioId)
+        }
+    }
+
+    private suspend fun suscribirConReintentos(channel: RealtimeChannel, negTag: String) {
+        var esperaMs = 2_000L
+        repeat(MAX_REINTENTOS_SUSCRIPCION) { intento ->
+            val res = runCatching { channel.subscribe(blockUntilSubscribed = true) }
+            if (res.isSuccess) {
+                LogSeguro.d(TAG, "Canal operaciones_$negTag suscrito (intento=${intento + 1})")
+                return
+            }
+            val err = res.exceptionOrNull()
+            if (err is CancellationException) throw err
+            LogSeguro.w(TAG, "Fallo al suscribir operaciones_$negTag (intento=${intento + 1})", err)
+            if (intento + 1 < MAX_REINTENTOS_SUSCRIPCION) {
+                delay(esperaMs)
+                esperaMs *= 2
+            }
+        }
+        LogSeguro.e(TAG, "Canal operaciones_$negTag no pudo suscribirse tras $MAX_REINTENTOS_SUSCRIPCION intentos", null)
     }
 
     /**
@@ -84,7 +141,7 @@ internal object OperacionesRealtimeListener {
      */
     suspend fun detenerTodo() = withContext(Dispatchers.IO) {
         job.cancel()
-        
+
         job = SupervisorJob()
         scope = CoroutineScope(job + Dispatchers.IO)
 

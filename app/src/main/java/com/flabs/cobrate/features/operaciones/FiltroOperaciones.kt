@@ -52,13 +52,14 @@ object FiltroOperaciones {
         operaciones: List<Operacion>,
         filtros: FiltrosOperaciones,
         ahora: Long,
+        asignacionHabilitada: Boolean = true,
     ): List<Operacion> {
         val limiteTiempo = if (filtros.rango == RangoTiempo.HOY) inicioDelDia(ahora)
         else filtros.rango.minutos?.let { ahora - it * 60 * 1000L } ?: 0L
 
         return operaciones.filter { op ->
             val cumplePestana = when (filtros.pestana) {
-                PestanaOperaciones.PENDIENTES -> op.estado == EstadoOperacion.SIN_ASIGNAR
+                PestanaOperaciones.PENDIENTES -> !asignacionHabilitada || op.estado == EstadoOperacion.SIN_ASIGNAR
                 PestanaOperaciones.TODAS -> true
             }
             val cumpleBusqueda = coincideBusqueda(op, filtros.texto)
@@ -78,8 +79,8 @@ object FiltroOperaciones {
         set(java.util.Calendar.MILLISECOND, 0)
     }.timeInMillis
 
-    fun contarPendientes(operaciones: List<Operacion>): Int =
-        operaciones.count { it.estado == EstadoOperacion.SIN_ASIGNAR }
+    fun contarPendientes(operaciones: List<Operacion>, asignacionHabilitada: Boolean = true): Int =
+        if (!asignacionHabilitada) 0 else operaciones.count { it.estado == EstadoOperacion.SIN_ASIGNAR }
 
     private fun coincideBusqueda(op: Operacion, texto: String): Boolean {
         if (texto.isBlank()) return true

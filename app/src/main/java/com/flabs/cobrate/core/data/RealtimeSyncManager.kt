@@ -8,10 +8,15 @@ import android.util.Log
 import com.flabs.cobrate.core.logic.LogSeguro
 import com.flabs.cobrate.core.logic.NetworkMonitor
 import com.flabs.cobrate.core.logic.OperationNotifier
+import com.flabs.cobrate.core.model.CambioDeEstado
 import com.flabs.cobrate.core.model.EstadoOperacion
+import com.flabs.cobrate.core.model.Operacion
+import com.flabs.cobrate.core.model.OrigenOperacion
+import com.flabs.cobrate.core.model.TipoMetodoCobro
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.filter.FilterOperator
 import io.github.jan.supabase.realtime.PostgresAction
+import io.github.jan.supabase.realtime.Realtime
 import io.github.jan.supabase.realtime.RealtimeChannel
 import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.postgresChangeFlow
@@ -23,10 +28,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 /**
  * Resultado del cálculo del diferencial de canales para sincronizar escuchas Realtime.
@@ -66,6 +73,7 @@ internal object RealtimeSyncManager {
 
     // Canales de relaciones administrados por RealtimeSyncManager
     private val managedChannels = mutableMapOf<String, RealtimeChannel>()
+    private var negociosConfigurados: Set<String> = emptySet()
     
     // CAPA 6-FIX: Aislamiento de sesión para evitar contaminación A -> B.
     private var activeSessionUid: String? = null
@@ -87,6 +95,7 @@ internal object RealtimeSyncManager {
         }
         
         activeSessionUid = currentUid
+        negociosConfigurados = negocioIds.toSet()
 
         if (!initialized) {
             initialized = true
@@ -98,17 +107,24 @@ internal object RealtimeSyncManager {
                         val supabase = SupabaseClientProvider.supabase
                         if (red == null) {
                             if (redPrevia != null) {
-                                LogSeguro.d(TAG, "Sin red validada: desconectando Realtime para pausar reintentos...")
+                                LogSeguro.d(TAG, "Realtime desconectado por pérdida de red")
                                 supabase.realtime.disconnect()
                                 redPrevia = null
                             }
                         } else if (red != redPrevia) {
-                            LogSeguro.d(TAG, "Red validada disponible y cambió: reconectando Realtime...")
+                            LogSeguro.d(TAG, "Red disponible: reconectando Realtime y reconciliando caché...")
                             if (redPrevia != null) {
                                 supabase.realtime.disconnect()
                             }
                             supabase.realtime.connect()
                             redPrevia = red
+                            // Re-suscribir canales que hayan perdido suscripción y reconciliar cambios perdidos
+                            OperacionesRealtimeListener.canalesNoSuscritos(negociosConfigurados).forEach { id ->
+                                OperacionesRealtimeListener.resuscribir(id)
+                            }
+                            negociosConfigurados.forEach { id ->
+                                InMemoryOperationStore.reconciliarMirror(id)
+                            }
                         }
                     }.onFailure { err ->
                         LogSeguro.w(TAG, "Error al gestionar estado de Realtime con NetworkMonitor", err)
@@ -137,10 +153,20 @@ internal object RealtimeSyncManager {
             // 3. Recolectar eventos de RELACIÓN CUENTA-NEGOCIO (CAPA 38)
             escucharRelacionesCuenta(context)
         }
+
+        // Asegurar que el socket Realtime esté conectado si hay red
+        if (NetworkMonitor.disponible.value &&
+            SupabaseClientProvider.supabase.realtime.status.value != Realtime.Status.CONNECTED
+        ) {
+            scope.launch {
+                runCatching { SupabaseClientProvider.supabase.realtime.connect() }
+                    .onFailure { LogSeguro.w(TAG, "No se pudo conectar Realtime al configurar escucha", it) }
+            }
+        }
         
         // Sincronización diferencial pura de canales activos
         val canalesActivos = OperacionesRealtimeListener.canalesActivos()
-        val diff = RealtimeChannelDiff.calcularDiferencial(canalesActivos, negocioIds.toSet())
+        val diff = RealtimeChannelDiff.calcularDiferencial(canalesActivos, negociosConfigurados)
 
         diff.aIniciar.forEach { id ->
             OperacionesRealtimeListener.iniciarEscucha(id)
@@ -150,6 +176,13 @@ internal object RealtimeSyncManager {
         diff.aDetener.forEach { id ->
             OperacionesRealtimeListener.detenerNegocio(id)
             MetodoDeCobroRealtimeListener.detenerNegocio(id)
+        }
+
+        // Verificar canales ya existentes que hayan perdido su suscripción (p. ej. al volver de segundo plano)
+        val yaExistentes = negociosConfigurados - diff.aIniciar
+        OperacionesRealtimeListener.canalesNoSuscritos(yaExistentes).forEach { id ->
+            LogSeguro.d(TAG, "Canal operaciones_${id.take(8)} sin suscripción activa; resuscribiendo...")
+            OperacionesRealtimeListener.resuscribir(id)
         }
 
         // 4. Escuchar relaciones de los negocios donde la cuenta activa es el dueño real (CAPA 46)
@@ -177,6 +210,7 @@ internal object RealtimeSyncManager {
     suspend fun detenerTodo() = withContext(Dispatchers.IO) {
         initialized = false
         activeSessionUid = null
+        negociosConfigurados = emptySet()
         job.cancel()
 
         val canalesACancelar = synchronized(managedChannels) {
@@ -210,7 +244,7 @@ internal object RealtimeSyncManager {
             is PostgresAction.Delete -> {
                 val id = action.oldRecord["id"]?.jsonPrimitive?.contentOrNull ?: return
                 val negocioId = action.oldRecord["negocio_id"]?.jsonPrimitive?.contentOrNull ?: return
-                LogSeguro.d(TAG, "DELETE remoto recibido para $id (negocio: $negocioId)")
+                LogSeguro.d(TAG, "Evento Realtime DELETE aplicado a caché (${id.take(8)})")
                 InMemoryOperationStore.eliminarPorIdRemoto(id, negocioId)
                 return
             }
@@ -219,32 +253,78 @@ internal object RealtimeSyncManager {
                 val id = record["id"]?.jsonPrimitive?.contentOrNull ?: return
                 val nuevoEstadoStr = record["estado"]?.jsonPrimitive?.contentOrNull ?: return
                 val nuevoTrabajadorId = record["trabajador_asignado_id"]?.jsonPrimitive?.contentOrNull
-                
-                val nuevoEstado = try { 
-                    EstadoOperacion.valueOf(nuevoEstadoStr) 
-                } catch (e: Exception) { 
-                    return 
+
+                val nuevoEstado = try {
+                    EstadoOperacion.valueOf(nuevoEstadoStr)
+                } catch (e: Exception) {
+                    return
                 }
 
                 val operacionLocal = InMemoryOperationStore.operaciones.value.find { it.id == id }
                 val esCambioRelevante = operacionLocal == null ||
-                        operacionLocal.estado != nuevoEstado ||
-                        operacionLocal.trabajadorAsignadoId != nuevoTrabajadorId
+                    operacionLocal.estado != nuevoEstado ||
+                    operacionLocal.trabajadorAsignadoId != nuevoTrabajadorId
+
+                // Aplicar el cambio directamente al almacén local para reflejo inmediato en Compose
+                val opDirecta = parsearOperacionDesdeRecord(record, operacionLocal)
+                if (opDirecta != null) {
+                    InMemoryOperationStore.aplicarCambioRemotoRealtime(opDirecta)
+                    LogSeguro.d(TAG, "Evento Realtime ${action::class.simpleName} aplicado a caché (${id.take(8)}, estado=$nuevoEstado)")
+                }
 
                 if (esCambioRelevante) {
-                    LogSeguro.d(TAG, "Cambio remoto relevante detectado para $id ($nuevoEstado). Refrescando...")
-                    InMemoryOperationStore.refrescarUna(id)
-                    
-                    val actualizada = InMemoryOperationStore.operaciones.value.find { it.id == id }
-                    if (actualizada != null) {
-                        OperationNotifier.notificar(context, actualizada)
+                    val opParaNotificar = opDirecta ?: run {
+                        InMemoryOperationStore.refrescarUna(id)
+                        InMemoryOperationStore.operaciones.value.find { it.id == id }
+                    }
+                    if (opParaNotificar != null) {
+                        OperationNotifier.notificar(context, opParaNotificar)
+                    }
+                    // Reconciliación en segundo plano para completar historial sin bloquear ni sobrescribir si falla
+                    if (opDirecta != null) {
+                        scope.launch {
+                            InMemoryOperationStore.refrescarUna(id)
+                        }
                     }
                 } else {
-                    LogSeguro.d(TAG, "Eco o cambio no relevante para $id. Ignorado.")
+                    LogSeguro.d(TAG, "Eco o cambio no relevante para ${id.take(8)}. Ignorado.")
                 }
             }
             else -> return
         }
+    }
+
+    internal fun parsearOperacionDesdeRecord(record: JsonObject, baseLocal: Operacion? = null): Operacion? {
+        val id = record["id"]?.jsonPrimitive?.contentOrNull ?: return null
+        val negocioId = record["negocio_id"]?.jsonPrimitive?.contentOrNull ?: baseLocal?.negocioId ?: return null
+        val estadoStr = record["estado"]?.jsonPrimitive?.contentOrNull ?: return null
+        val estado = runCatching { EstadoOperacion.valueOf(estadoStr) }.getOrNull() ?: return null
+        val monto = record["monto"]?.jsonPrimitive?.doubleOrNull ?: baseLocal?.monto ?: return null
+        val fechaHora = record["fecha_hora"]?.jsonPrimitive?.longOrNull ?: baseLocal?.fechaHora ?: System.currentTimeMillis()
+        val trabajadorAsignadoId = record["trabajador_asignado_id"]?.jsonPrimitive?.contentOrNull
+        val metodoPago = record["metodo_pago"]?.jsonPrimitive?.contentOrNull?.let {
+            runCatching { TipoMetodoCobro.valueOf(it) }.getOrNull()
+        } ?: baseLocal?.metodoPago
+        val metodoCobroId = record["metodo_cobro_id"]?.jsonPrimitive?.contentOrNull ?: baseLocal?.metodoCobroId
+        val eventoId = record["origen_evento_id"]?.jsonPrimitive?.contentOrNull
+            ?: (baseLocal?.origen as? OrigenOperacion.Detectada)?.eventoId
+            ?: ""
+        val pagador = record["notif_snapshot_titulo"]?.jsonPrimitive?.contentOrNull ?: baseLocal?.pagador
+        val historial = baseLocal?.historial ?: listOf(CambioDeEstado(fechaHora, estado))
+
+        return Operacion(
+            id = id,
+            negocioId = negocioId,
+            trabajadorAsignadoId = trabajadorAsignadoId,
+            metodoPago = metodoPago,
+            metodoCobroId = metodoCobroId,
+            monto = monto,
+            estado = estado,
+            origen = OrigenOperacion.Detectada(eventoId),
+            fechaHora = fechaHora,
+            historial = historial,
+            pagador = pagador,
+        )
     }
 
     /** Procesa cambios en la tabla 'metodos_de_cobro' (CAPA 6). */

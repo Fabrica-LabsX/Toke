@@ -46,6 +46,7 @@ object ConstructorDetalleOperacion {
         tituloNotificacion: String?,
         trabajadoresActivos: Int,
         nombreTrabajador: String?,
+        asignacionHabilitada: Boolean = trabajadoresActivos >= AsignacionLogica.MIN_TRABAJADORES,
     ): DetalleOperacion {
         val fecha = Date(operacion.fechaHora)
         val filas = buildList {
@@ -71,7 +72,7 @@ object ConstructorDetalleOperacion {
 
         return DetalleOperacion(
             monto = "S/ %.2f".format(Locale.US, operacion.monto),
-            recibido = operacion.estado != EstadoOperacion.SIN_ASIGNAR,
+            recibido = AsignacionLogica.debeMostrarComoRecibido(operacion.estado, asignacionHabilitada),
             metodo = operacion.metodoPago,
             metodoNombre = operacion.metodoPago?.name?.lowercase()
                 ?.replaceFirstChar { it.uppercase() } ?: "Pago sin identificar",

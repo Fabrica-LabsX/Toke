@@ -5,19 +5,21 @@ package com.flabs.cobrate.services
 
 import android.content.Intent
 import androidx.core.content.ContextCompat
+import androidx.work.BackoffPolicy
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkManager
 import com.flabs.cobrate.R
 import com.flabs.cobrate.core.data.CuentaStore
 import com.flabs.cobrate.core.data.DispositivoRepository
 import com.flabs.cobrate.core.data.EstadoOperativoStore
-import com.flabs.cobrate.core.data.InMemoryOperationStore
 import com.flabs.cobrate.core.data.NegocioStore
-import com.flabs.cobrate.core.data.SupabaseAuthBridge
-import com.flabs.cobrate.core.data.OperacionRepository
-import com.flabs.cobrate.core.data.RelacionCuentaNegocioRepository
 import com.flabs.cobrate.core.data.RelacionCuentaNegocioStore
 import com.flabs.cobrate.core.logic.AndroidNotifier
 import com.flabs.cobrate.core.logic.LogSeguro
-import com.flabs.cobrate.core.logic.OperationNotifier
+import com.flabs.cobrate.core.logic.PermisoPublicarNotificaciones
 import com.flabs.cobrate.core.logic.RegistroAvisos
 import com.flabs.cobrate.core.logic.RegistroDispositivos
 import com.google.firebase.messaging.FirebaseMessagingService
@@ -25,27 +27,24 @@ import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.TimeUnit
 
 /**
  * Servicio de mensajes push de Firebase para TOKE (CAPA 51, 52 y 53).
+ *
+ * Muestra un aviso inmediato cuando llega un cobro y delega la consulta remota
+ * y actualización de datos a [CobroPushWorker] vía WorkManager.
  */
 class TokeMessagingService : FirebaseMessagingService() {
 
     private val serviceJob = SupervisorJob()
     private val serviceScope = CoroutineScope(serviceJob + Dispatchers.IO)
     private val dispositivoRepo = DispositivoRepository()
-    private val operacionRepo = OperacionRepository()
-    private val relacionRepo = RelacionCuentaNegocioRepository()
 
     override fun onCreate() {
         super.onCreate()
         EstadoOperativoStore.init(this)
-        // Arranque en frío por push: el proceso nace solo para este servicio, así que hay
-        // que restaurar sesión, negocios y relaciones (antes solo lo hacía MainActivity).
         CuentaStore.init(this)
         NegocioStore.init(this)
         RelacionCuentaNegocioStore.init(this)
@@ -68,103 +67,122 @@ class TokeMessagingService : FirebaseMessagingService() {
         EstadoOperativoStore.init(this)
         val tokeOperativo = EstadoOperativoStore.encendido.value
 
-        // Si TOKE es elegible para operar, aseguramos/iniciamos el servicio operativo foreground
         if (TokeOperandoService.esElegibleParaOperar(applicationContext)) {
             runCatching {
                 val intent = Intent(applicationContext, TokeOperandoService::class.java)
                 ContextCompat.startForegroundService(applicationContext, intent)
             }
         } else {
-            LogSeguro.d(TAG, "Mensaje push recibido sin elegibilidad operativa. Se procesará la notificación funcional sin activar servicio de primer plano.")
+            LogSeguro.d(TAG, "Push recibido sin elegibilidad operativa; se procesará aviso funcional.")
         }
 
         val data = remoteMessage.data
         if (data.isEmpty()) return
 
         val tipo = data["tipo"] ?: return
+        LogSeguro.d(TAG, "Mensaje FCM recibido por Android (tipo=$tipo, operativo=$tokeOperativo)")
 
-        LogSeguro.d(TAG, "Mensaje push recibido. Tipo: $tipo (operativo=$tokeOperativo)")
+        when (tipo) {
+            "cobro", "asignado" -> {
+                if (!tokeOperativo) {
+                    LogSeguro.d(TAG, "Push de cobro omitido: TOKE apagado")
+                    return
+                }
+                val operacionId = data["operacion_id"] ?: return
+                val opTag = operacionId.take(8)
 
-        serviceScope.launch {
-            // Esperar (máx. 8 s) a que carguen relaciones y sesión; antes se salía en silencio.
-            val sesion = withTimeoutOrNull(ESPERA_SESION_MS) {
-                RelacionCuentaNegocioStore.listo.first { it }
-                SupabaseAuthBridge.estaInicializando.first { !it }
-                CuentaStore.sesionActual.filterNotNull().first()
-            }
-            if (sesion == null) {
-                LogSeguro.w(TAG, "Push $tipo descartado: sesión no disponible tras ${ESPERA_SESION_MS / 1000} s", null)
-                return@launch
-            }
-
-            when (tipo) {
-                "cobro", "asignado" -> {
-                    val operacionId = data["operacion_id"] ?: return@launch
-                    if (RegistroAvisos.yaNotificadoOAgregar(operacionId)) {
-                        LogSeguro.d(TAG, "Cobro $operacionId ya fue notificado previamente. Ignorando push.")
-                        return@launch
-                    }
-
-                    operacionRepo.obtenerPorId(operacionId).onSuccess { operacion ->
-                        if (operacion != null) {
-                            InMemoryOperationStore.aplicarCambioRemotoRealtime(operacion)
-                            OperationNotifier.notificar(applicationContext, operacion)
-                        }
-                    }
+                if (!RegistroAvisos.intentarIniciar(operacionId)) {
+                    LogSeguro.d(TAG, "Deduplicación aplicada en FCM: $opTag ya completado o en curso")
+                    return
                 }
 
-                "solicitud" -> {
-                    val cuentaId = data["cuenta_id"] ?: ""
-                    val negocioId = data["negocio_id"] ?: ""
+                // Publicar aviso genérico inmediato sin esperar red (se actualiza con el mismo ID en CobroPushWorker).
+                val uid = CuentaStore.sesionActual.value?.id
+                val negocioId = data["negocio_id"]
+                val esDuenoConocido = uid != null && negocioId != null &&
+                    NegocioStore.negocios.value.find { it.id == negocioId }?.dueñoCuentaId == uid
 
-                    val titulo = getString(R.string.push_solicitud_titulo)
-                    val texto = getString(R.string.push_solicitud_texto)
+                if (!esDuenoConocido &&
+                    PermisoPublicarNotificaciones.estaConcedido(applicationContext) &&
+                    AndroidNotifier.diagnosticarCanalCobros(applicationContext) == AndroidNotifier.EstadoCanalCobros.HABILITADO
+                ) {
+                    AndroidNotifier.mostrarCobroGenerico(applicationContext, operacionId)
+                }
 
+                encolarWorker(
+                    nombreUnico = "cobro_$operacionId",
+                    datos = Data.Builder()
+                        .putString(CobroPushWorker.KEY_TIPO, tipo)
+                        .putString(CobroPushWorker.KEY_OPERACION_ID, operacionId)
+                        .putString(CobroPushWorker.KEY_NEGOCIO_ID, negocioId ?: "")
+                        .build(),
+                )
+                LogSeguro.d(TAG, "Trabajo WorkManager encolado para cobro $opTag")
+            }
+
+            "solicitud" -> {
+                val cuentaId = data["cuenta_id"] ?: ""
+                val negocioId = data["negocio_id"] ?: ""
+
+                AndroidNotifier.mostrarAvisoSimple(
+                    context = applicationContext,
+                    tag = "solicitud-$cuentaId",
+                    titulo = getString(R.string.push_solicitud_titulo),
+                    texto = getString(R.string.push_solicitud_texto),
+                )
+
+                if (negocioId.isNotEmpty()) {
+                    encolarWorker(
+                        nombreUnico = "solicitud_$negocioId",
+                        datos = Data.Builder()
+                            .putString(CobroPushWorker.KEY_TIPO, tipo)
+                            .putString(CobroPushWorker.KEY_NEGOCIO_ID, negocioId)
+                            .build(),
+                    )
+                }
+            }
+
+            "respuesta_solicitud" -> {
+                val estado = data["estado"]
+                val negocioId = data["negocio_id"] ?: ""
+
+                if (estado == "ACTIVA") {
                     AndroidNotifier.mostrarAvisoSimple(
                         context = applicationContext,
-                        tag = "solicitud-$cuentaId",
-                        titulo = titulo,
-                        texto = texto
+                        tag = "respuesta_solicitud-$negocioId",
+                        titulo = getString(R.string.push_aceptada_titulo),
+                        texto = getString(R.string.push_aceptada_texto),
                     )
-
-                    if (negocioId.isNotEmpty()) {
-                        relacionRepo.relacionesDelNegocio(negocioId).onSuccess { relaciones ->
-                            RelacionCuentaNegocioStore.sincronizarNegocio(negocioId, relaciones)
-                        }
-                    }
+                } else if (estado == "RECHAZADA") {
+                    AndroidNotifier.mostrarAvisoSimple(
+                        context = applicationContext,
+                        tag = "respuesta_solicitud-$negocioId",
+                        titulo = getString(R.string.push_rechazada_titulo),
+                        texto = getString(R.string.push_rechazada_texto),
+                    )
                 }
 
-                "respuesta_solicitud" -> {
-                    val estado = data["estado"]
-                    val negocioId = data["negocio_id"] ?: ""
-
-                    if (estado == "ACTIVA") {
-                        AndroidNotifier.mostrarAvisoSimple(
-                            context = applicationContext,
-                            tag = "respuesta_solicitud-$negocioId",
-                            titulo = getString(R.string.push_aceptada_titulo),
-                            texto = getString(R.string.push_aceptada_texto)
-                        )
-                    } else if (estado == "RECHAZADA") {
-                        AndroidNotifier.mostrarAvisoSimple(
-                            context = applicationContext,
-                            tag = "respuesta_solicitud-$negocioId",
-                            titulo = getString(R.string.push_rechazada_titulo),
-                            texto = getString(R.string.push_rechazada_texto)
-                        )
-                    }
-
-                    val uid = sesion.id
-                    relacionRepo.relacionesDe(uid).onSuccess { relaciones ->
-                        RelacionCuentaNegocioStore.sincronizar(uid, relaciones)
-                    }
-                }
-
-                else -> {
-                    LogSeguro.d(TAG, "Tipo de mensaje push no reconocido: $tipo")
-                }
+                encolarWorker(
+                    nombreUnico = "respuesta_$negocioId",
+                    datos = Data.Builder()
+                        .putString(CobroPushWorker.KEY_TIPO, tipo)
+                        .putString(CobroPushWorker.KEY_NEGOCIO_ID, negocioId)
+                        .build(),
+                )
             }
+
+            else -> LogSeguro.d(TAG, "Tipo de mensaje push no reconocido: $tipo")
         }
+    }
+
+    private fun encolarWorker(nombreUnico: String, datos: Data) {
+        val request = OneTimeWorkRequestBuilder<CobroPushWorker>()
+            .setInputData(datos)
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
+            .build()
+        WorkManager.getInstance(applicationContext)
+            .enqueueUniqueWork(nombreUnico, ExistingWorkPolicy.KEEP, request)
     }
 
     override fun onDestroy() {
@@ -174,6 +192,5 @@ class TokeMessagingService : FirebaseMessagingService() {
 
     private companion object {
         const val TAG = "TokeMessagingService"
-        const val ESPERA_SESION_MS = 8_000L
     }
 }
