@@ -162,8 +162,9 @@ class BusinessViewModel : ViewModel() {
         InMemoryOperationStore.operaciones,
         negocioActualId,
         com.flabs.cobrate.features.planes.PlanStore.estado
-    ) { allOps, negId, plan ->
-        val desde = com.flabs.cobrate.features.planes.PlanLogica.desdeHistorial(plan?.plan, System.currentTimeMillis())
+    ) { allOps, negId, _ ->
+        val planDelNegocio = negId?.let { com.flabs.cobrate.features.planes.PlanStore.estadoPara(it) }
+        val desde = com.flabs.cobrate.features.planes.PlanLogica.desdeHistorial(planDelNegocio?.plan, System.currentTimeMillis())
         if (negId == null) emptyList() else allOps.filter { it.negocioId == negId && it.fechaHora >= desde }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -174,13 +175,14 @@ class BusinessViewModel : ViewModel() {
         RelacionCuentaNegocioStore.relaciones,
         com.flabs.cobrate.features.planes.PlanStore.estado,
         com.flabs.cobrate.features.operaciones.AsignacionPreferencia.negociosApagados,
-    ) { ops, negId, relacionesTodas, plan, apagados ->
+    ) { ops, negId, relacionesTodas, _, apagados ->
         val localesActivos = if (negId == null) 0 else relacionesTodas.count {
             it.negocioId == negId && it.rol == RolCuentaNegocio.TRABAJADOR && it.estado == EstadoRelacion.ACTIVA
         }
+        val planDelNegocio = negId?.let { com.flabs.cobrate.features.planes.PlanStore.estadoPara(it) }
         val asignacionHabilitada = negId != null && com.flabs.cobrate.features.operaciones.AsignacionLogica.habilitada(
             localesActivos = localesActivos,
-            servidor = plan?.trabajadoresActivos,
+            servidor = planDelNegocio?.trabajadoresActivos,
             activadaPorElDueno = negId !in apagados,
         )
         ResumenDelDia(

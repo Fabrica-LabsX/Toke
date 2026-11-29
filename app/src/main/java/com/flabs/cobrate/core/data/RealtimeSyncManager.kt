@@ -192,12 +192,16 @@ internal object RealtimeSyncManager {
                     }
                 }
             }
-
-            // 3. Recolectar eventos de RELACIÓN CUENTA-NEGOCIO (CAPA 38)
-            escucharRelacionesCuenta(context)
         }
 
-        // Asegurar token vigente y socket Realtime conectado antes/durante suscripciones
+        // Detener de inmediato canales de negocios ya retirados
+        val activosAntes = OperacionesRealtimeListener.canalesActivos()
+        RealtimeChannelDiff.calcularDiferencial(activosAntes, negociosConfigurados).aDetener.forEach { id ->
+            OperacionesRealtimeListener.detenerNegocio(id)
+            MetodoDeCobroRealtimeListener.detenerNegocio(id)
+        }
+
+        // Autenticar Realtime (setAuth) y conectar ANTES de suscribir canales para cumplir RLS desde el primer evento
         scope.launch {
             aplicarAuthRealtimeActual(forzar = false)
             if (NetworkMonitor.disponible.value &&
@@ -206,37 +210,40 @@ internal object RealtimeSyncManager {
                 runCatching { SupabaseClientProvider.supabase.realtime.connect() }
                     .onFailure { LogSeguro.w(TAG, "No se pudo conectar Realtime al configurar escucha", it) }
             }
-        }
+            if (!validarSesion()) return@launch
 
-        // Sincronización diferencial pura de canales activos
-        val canalesActivos = OperacionesRealtimeListener.canalesActivos()
-        val diff = RealtimeChannelDiff.calcularDiferencial(canalesActivos, negociosConfigurados)
+            val target = negociosConfigurados
+            val diff = RealtimeChannelDiff.calcularDiferencial(OperacionesRealtimeListener.canalesActivos(), target)
 
-        diff.aIniciar.forEach { id ->
-            OperacionesRealtimeListener.iniciarEscucha(id)
-            MetodoDeCobroRealtimeListener.iniciarEscucha(id)
-        }
+            diff.aIniciar.forEach { id ->
+                OperacionesRealtimeListener.iniciarEscucha(id)
+                MetodoDeCobroRealtimeListener.iniciarEscucha(id)
+            }
 
-        diff.aDetener.forEach { id ->
-            OperacionesRealtimeListener.detenerNegocio(id)
-            MetodoDeCobroRealtimeListener.detenerNegocio(id)
-        }
+            diff.aDetener.forEach { id ->
+                OperacionesRealtimeListener.detenerNegocio(id)
+                MetodoDeCobroRealtimeListener.detenerNegocio(id)
+            }
 
-        // Verificar canales ya existentes que hayan perdido su suscripción (p. ej. al volver de segundo plano)
-        val yaExistentes = negociosConfigurados - diff.aIniciar
-        OperacionesRealtimeListener.canalesNoSuscritos(yaExistentes).forEach { id ->
-            LogSeguro.d(TAG, "Canal operaciones_${id.take(8)} sin suscripción activa; resuscribiendo...")
-            OperacionesRealtimeListener.resuscribir(id)
-        }
-        MetodoDeCobroRealtimeListener.canalesNoSuscritos(yaExistentes).forEach { id ->
-            LogSeguro.d(TAG, "Canal metodos_${id.take(8)} sin suscripción activa; resuscribiendo...")
-            MetodoDeCobroRealtimeListener.resuscribir(id)
-        }
+            // Verificar canales ya existentes que hayan perdido su suscripción (p. ej. al volver de segundo plano)
+            val yaExistentes = target - diff.aIniciar
+            OperacionesRealtimeListener.canalesNoSuscritos(yaExistentes).forEach { id ->
+                LogSeguro.d(TAG, "Canal operaciones_${id.take(8)} sin suscripción activa; resuscribiendo...")
+                OperacionesRealtimeListener.resuscribir(id)
+            }
+            MetodoDeCobroRealtimeListener.canalesNoSuscritos(yaExistentes).forEach { id ->
+                LogSeguro.d(TAG, "Canal metodos_${id.take(8)} sin suscripción activa; resuscribiendo...")
+                MetodoDeCobroRealtimeListener.resuscribir(id)
+            }
 
-        // 4. Escuchar relaciones de los negocios donde la cuenta activa es el dueño real (CAPA 46)
-        val negociosDueno = NegocioStore.negocios.value.filter { it.dueñoCuentaId == currentUid && it.id in negocioIds }
-        negociosDueno.forEach { negocio ->
-            escucharRelacionesDelNegocio(negocio.id)
+            // 3. Recolectar eventos de RELACIÓN CUENTA-NEGOCIO (CAPA 38)
+            escucharRelacionesCuenta(context)
+
+            // 4. Escuchar relaciones de los negocios donde la cuenta activa es el dueño real (CAPA 46)
+            val negociosDueno = NegocioStore.negocios.value.filter { it.dueñoCuentaId == currentUid && it.id in target }
+            negociosDueno.forEach { negocio ->
+                escucharRelacionesDelNegocio(negocio.id)
+            }
         }
     }
 
@@ -384,7 +391,7 @@ internal object RealtimeSyncManager {
                 val nuevoTrabajadorId = record["trabajador_asignado_id"]?.jsonPrimitive?.contentOrNull
 
                 val nuevoEstado = try {
-                    EstadoOperacion.valueOf(nuevoEstadoStr)
+                    EstadoOperacion.valueOf(nuevoEstadoStr.trim().uppercase())
                 } catch (e: Exception) {
                     return
                 }
@@ -429,12 +436,12 @@ internal object RealtimeSyncManager {
         val id = record["id"]?.jsonPrimitive?.contentOrNull ?: return null
         val negocioId = record["negocio_id"]?.jsonPrimitive?.contentOrNull ?: baseLocal?.negocioId ?: return null
         val estadoStr = record["estado"]?.jsonPrimitive?.contentOrNull ?: return null
-        val estado = runCatching { EstadoOperacion.valueOf(estadoStr) }.getOrNull() ?: return null
+        val estado = runCatching { EstadoOperacion.valueOf(estadoStr.trim().uppercase()) }.getOrNull() ?: return null
         val monto = record["monto"]?.jsonPrimitive?.doubleOrNull ?: baseLocal?.monto ?: return null
         val fechaHora = record["fecha_hora"]?.jsonPrimitive?.longOrNull ?: baseLocal?.fechaHora ?: System.currentTimeMillis()
         val trabajadorAsignadoId = record["trabajador_asignado_id"]?.jsonPrimitive?.contentOrNull
         val metodoPago = record["metodo_pago"]?.jsonPrimitive?.contentOrNull?.let {
-            runCatching { TipoMetodoCobro.valueOf(it) }.getOrNull()
+            runCatching { TipoMetodoCobro.valueOf(it.trim().uppercase()) }.getOrNull()
         } ?: baseLocal?.metodoPago
         val metodoCobroId = record["metodo_cobro_id"]?.jsonPrimitive?.contentOrNull ?: baseLocal?.metodoCobroId
         val eventoId = record["origen_evento_id"]?.jsonPrimitive?.contentOrNull

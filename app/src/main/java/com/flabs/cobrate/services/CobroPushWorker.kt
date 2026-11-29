@@ -85,10 +85,9 @@ class CobroPushWorker(
                 Result.success()
             }
             "respuesta_solicitud" -> {
-                RelacionCuentaNegocioRepository().relacionesDe(sesion.id)
-                    .onSuccess { RelacionCuentaNegocioStore.sincronizar(sesion.id, it) }
+                CuentaStore.sincronizarDatos(sesion.id)
                     .onFailure {
-                        LogSeguro.w(TAG, "Error sincronizando relaciones de cuenta (intento=$runAttemptCount)", it)
+                        LogSeguro.w(TAG, "Error sincronizando cuenta tras respuesta_solicitud (intento=$runAttemptCount)", it)
                         return if (runAttemptCount < MAX_REINTENTOS_RED) Result.retry() else Result.failure()
                     }
                 Result.success()

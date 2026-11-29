@@ -3,6 +3,7 @@
 
 package com.flabs.cobrate.core.data
 
+import com.flabs.cobrate.core.data.dto.SafeTipoMetodoCobroSerializer
 import com.flabs.cobrate.core.logic.LogSeguro
 import com.flabs.cobrate.core.model.CambioDeEstado
 import com.flabs.cobrate.core.model.EstadoOperacion
@@ -15,8 +16,28 @@ import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
 import io.github.jan.supabase.postgrest.query.Order
 import io.ktor.client.plugins.ResponseException
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+
+/** Serializador tolerante para [EstadoOperacion] ante variaciones de mayúsculas en servidor. */
+internal object SafeEstadoOperacionSerializer : KSerializer<EstadoOperacion> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("EstadoOperacion", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: EstadoOperacion) =
+        encoder.encodeString(value.name)
+
+    override fun deserialize(decoder: Decoder): EstadoOperacion {
+        val raw = runCatching { decoder.decodeString() }.getOrNull()?.trim()?.uppercase() ?: return EstadoOperacion.SIN_ASIGNAR
+        return runCatching { EstadoOperacion.valueOf(raw) }.getOrDefault(EstadoOperacion.SIN_ASIGNAR)
+    }
+}
 
 /**
  * Error recuperable cuando no existe una sesión Supabase Auth vigente o el servidor responde 401.
@@ -223,6 +244,28 @@ internal open class OperacionRepository(
     }
 
     /**
+     * Consulta los cambios de estado en bloques seguros; un fallo parcial o consulta vacía
+     * no debe descartar operaciones ya descargadas de 'operaciones'.
+     */
+    private suspend fun cargarHistorialesSeguro(ids: List<String>): Map<String, List<CambioDeEstadoDto>> {
+        if (ids.isEmpty()) return emptyMap()
+        return runCatching {
+            val acumulados = mutableListOf<CambioDeEstadoDto>()
+            for (lote in ids.distinct().chunked(80)) {
+                val parte = postgrest.from("cambios_de_estado")
+                    .select {
+                        filter { isIn("operacion_id", lote) }
+                    }
+                    .decodeList<CambioDeEstadoDto>()
+                acumulados.addAll(parte)
+            }
+            acumulados.groupBy { it.operacionId }
+        }.onFailure { err ->
+            LogSeguro.w(TAG, "No se pudo consultar cambios_de_estado (${ids.size} ops); usando estado actual", err)
+        }.getOrDefault(emptyMap())
+    }
+
+    /**
      * Obtiene una operación por ID y reconstruye su historial completo.
      */
     override suspend fun obtenerPorId(id: String): Result<Operacion?> = runCatching {
@@ -232,12 +275,14 @@ internal open class OperacionRepository(
             }
             .decodeSingleOrNull<OperacionDto>() ?: return@runCatching null
 
-        val historialDtos = postgrest.from("cambios_de_estado")
-            .select {
-                filter { eq("operacion_id", id) }
-                order("timestamp", Order.ASCENDING)
-            }
-            .decodeList<CambioDeEstadoDto>()
+        val historialDtos = runCatching {
+            postgrest.from("cambios_de_estado")
+                .select {
+                    filter { eq("operacion_id", id) }
+                    order("timestamp", Order.ASCENDING)
+                }
+                .decodeList<CambioDeEstadoDto>()
+        }.getOrDefault(emptyList())
 
         operacionDto.toDomain(historialDtos)
     }
@@ -256,14 +301,7 @@ internal open class OperacionRepository(
 
         if (operacionesDtos.isEmpty()) return@runCatching emptyList()
 
-        val ids = operacionesDtos.map { it.id }
-        val historialesPorOperacion = postgrest.from("cambios_de_estado")
-            .select {
-                filter { isIn("operacion_id", ids) }
-            }
-            .decodeList<CambioDeEstadoDto>()
-            .groupBy { it.operacionId }
-
+        val historialesPorOperacion = cargarHistorialesSeguro(operacionesDtos.map { it.id })
         operacionesDtos.map { dto ->
             dto.toDomain(historialesPorOperacion[dto.id] ?: emptyList())
         }
@@ -286,14 +324,7 @@ internal open class OperacionRepository(
 
         if (operacionesDtos.isEmpty()) return@runCatching emptyList()
 
-        val ids = operacionesDtos.map { it.id }
-        val historialesPorOperacion = postgrest.from("cambios_de_estado")
-            .select {
-                filter { isIn("operacion_id", ids) }
-            }
-            .decodeList<CambioDeEstadoDto>()
-            .groupBy { it.operacionId }
-
+        val historialesPorOperacion = cargarHistorialesSeguro(operacionesDtos.map { it.id })
         operacionesDtos.map { dto ->
             dto.toDomain(historialesPorOperacion[dto.id] ?: emptyList())
         }
@@ -316,14 +347,7 @@ internal open class OperacionRepository(
 
         if (operacionesDtos.isEmpty()) return@runCatching emptyList()
 
-        val ids = operacionesDtos.map { it.id }
-        val historialesPorOperacion = postgrest.from("cambios_de_estado")
-            .select {
-                filter { isIn("operacion_id", ids) }
-            }
-            .decodeList<CambioDeEstadoDto>()
-            .groupBy { it.operacionId }
-
+        val historialesPorOperacion = cargarHistorialesSeguro(operacionesDtos.map { it.id })
         operacionesDtos.map { dto ->
             dto.toDomain(historialesPorOperacion[dto.id] ?: emptyList())
         }
@@ -356,13 +380,15 @@ internal open class OperacionRepository(
     internal data class OperacionDto(
         @SerialName("id") val id: String,
         @SerialName("negocio_id") val negocioId: String,
-        @SerialName("trabajador_asignado_id") val trabajadorAsignadoId: String?,
+        @SerialName("trabajador_asignado_id") val trabajadorAsignadoId: String? = null,
+        @Serializable(with = SafeTipoMetodoCobroSerializer::class)
         @SerialName("metodo_pago") val metodoPago: TipoMetodoCobro? = null,
         @SerialName("metodo_cobro_id") val metodoCobroId: String? = null,
         @SerialName("monto") val monto: Double,
+        @Serializable(with = SafeEstadoOperacionSerializer::class)
         @SerialName("estado") val estado: EstadoOperacion,
-        @SerialName("origen_tipo") val origenTipo: String,
-        @SerialName("origen_evento_id") val origenEventoId: String?,
+        @SerialName("origen_tipo") val origenTipo: String = "DETECTADA",
+        @SerialName("origen_evento_id") val origenEventoId: String? = null,
         @SerialName("fecha_hora") val fechaHora: Long,
         @SerialName("fecha_creacion") val fechaCreacion: Long? = null,
         @SerialName("notif_snapshot_titulo") val notifSnapshotTitulo: String? = null,
@@ -373,6 +399,7 @@ internal open class OperacionRepository(
     @Serializable
     internal data class CambioDeEstadoDto(
         @SerialName("operacion_id") val operacionId: String,
+        @Serializable(with = SafeEstadoOperacionSerializer::class)
         @SerialName("estado") val estado: EstadoOperacion,
         @SerialName("timestamp") val timestamp: Long
     )
@@ -427,7 +454,11 @@ private fun OperacionRepository.OperacionDto.toDomain(historial: List<OperacionR
     estado = estado,
     origen = OrigenOperacion.Detectada(origenEventoId ?: ""),
     fechaHora = fechaHora,
-    historial = historial.map { it.toDomain() }.sortedBy { it.timestamp },
+    historial = if (historial.isNotEmpty()) {
+        historial.map { it.toDomain() }.sortedBy { it.timestamp }
+    } else {
+        listOf(CambioDeEstado(fechaHora, estado))
+    },
     pagador = com.flabs.cobrate.core.logic.PagadorExtractor.resolverPagadorDesdeSnapshot(
         notifSnapshotTitulo,
         notifSnapshotTexto

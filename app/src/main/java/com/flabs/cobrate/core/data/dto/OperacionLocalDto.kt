@@ -32,7 +32,7 @@ object SafeTipoMetodoCobroSerializer : KSerializer<TipoMetodoCobro?> {
     }
 
     override fun deserialize(decoder: Decoder): TipoMetodoCobro? {
-        val name = runCatching { decoder.decodeString() }.getOrNull() ?: return null
+        val name = runCatching { decoder.decodeString() }.getOrNull()?.trim()?.uppercase() ?: return null
         return try {
             TipoMetodoCobro.valueOf(name)
         } catch (e: Exception) {

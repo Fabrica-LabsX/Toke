@@ -16,9 +16,11 @@ fun OwnerHistoryScreen(
     onSeleccionarOperacion: ((String) -> Unit)? = null,
 ) {
     val operaciones by businessViewModel.operaciones.collectAsState()
+    val negocioId by businessViewModel.negocioActualId.collectAsState()
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(negocioId) {
         businessViewModel.cargarMetodos()
+        businessViewModel.refrescarMisCobros()
     }
 
     OperacionesScreen(

@@ -267,6 +267,7 @@ object CuentaStore {
 
             // 4. Sincronizar operaciones en bloque si existen negocios
             val todosNegocioIds = (negocios.map { it.id } + relaciones.map { it.negocioId }).distinct()
+            var errorOperaciones: Throwable? = null
             if (todosNegocioIds.isNotEmpty()) {
                 operacionRepo.obtenerDeVariosNegocios(todosNegocioIds).onSuccess { todasLasOps ->
                     if (cuentaId == _sesionActual.value?.id && generation == currentSyncGeneration) {
@@ -276,12 +277,17 @@ object CuentaStore {
                         }
                     }
                 }.onFailure { err ->
+                    errorOperaciones = err
                     LogSeguro.w("CuentaStore", "[SYNC-WARN] Fallo menor sincronizando operaciones", err)
                 }
             }
 
             if (generation == currentSyncGeneration && cuentaId == _sesionActual.value?.id) {
                 _estadoSincronizacion.value = EstadoSincronizacionRemota.EXITO
+            }
+            val errOps = errorOperaciones
+            if (errOps != null) {
+                return Result.failure(errOps)
             }
             LogSeguro.d("CuentaStore", "[SYNC-SUCCESS] Generación $generation completada para ${cuentaId.take(6)}. Negocios: ${negocios.size}, Relaciones: ${relaciones.size}")
             Result.success(Unit)

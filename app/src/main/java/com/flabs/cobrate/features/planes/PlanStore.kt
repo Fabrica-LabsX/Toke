@@ -31,6 +31,7 @@ object PlanStore {
     val activacionPendiente: StateFlow<Boolean> = _activacionPendiente
 
     private var contexto: Context? = null
+    private var negocioActualPlanId: String? = null
 
     fun init(context: Context) {
         contexto = context.applicationContext
@@ -39,10 +40,20 @@ object PlanStore {
     /** Plan conocido, o null si todavía no se sabe. */
     val plan: Plan? get() = _estado.value?.plan
 
+    /** Devuelve el estado solo si corresponde al [negocioId] consultado. */
+    fun estadoPara(negocioId: String): EstadoPlan? =
+        if (negocioActualPlanId == negocioId) _estado.value else null
+
     suspend fun refrescar(negocioId: String?) {
         if (negocioId == null) {
+            negocioActualPlanId = null
             _estado.value = null
             return
+        }
+        if (negocioId != negocioActualPlanId) {
+            // Al cambiar de negocio se descarta el plan previo (p. ej. si el nuevo es solo colaborador y estado_plan falla).
+            negocioActualPlanId = negocioId
+            _estado.value = null
         }
         runCatching {
             SupabaseClientProvider.supabase.postgrest.rpc(
@@ -50,6 +61,7 @@ object PlanStore {
                 parameters = buildJsonObject { put("p_negocio_id", negocioId) },
             ).decodeAs<EstadoPlanDto>()
         }.onSuccess {
+            if (negocioActualPlanId != negocioId) return@onSuccess
             val nuevo = PlanLogica.aEstado(it)
             _estado.value = nuevo
             // La pantalla de "Pro activado" es solo para el plan de tu propia cuenta: un trabajador que abre un
@@ -84,6 +96,7 @@ object PlanStore {
     }
 
     fun limpiar() {
+        negocioActualPlanId = null
         _estado.value = null
         _activacionPendiente.value = false
     }

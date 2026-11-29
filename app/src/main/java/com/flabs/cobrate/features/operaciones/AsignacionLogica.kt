@@ -75,5 +75,8 @@ fun rememberAsignacionHabilitada(): Boolean {
     val locales = relaciones.count {
         it.negocioId == negocioId && it.rol == RolCuentaNegocio.TRABAJADOR && it.estado == EstadoRelacion.ACTIVA
     }
-    return AsignacionLogica.habilitada(locales, plan?.trabajadoresActivos, negocioId !in apagados)
+    val trabajadoresServidor = if (negocioId != null && plan != null) {
+        PlanStore.estadoPara(negocioId!!)?.trabajadoresActivos
+    } else null
+    return AsignacionLogica.habilitada(locales, trabajadoresServidor, negocioId !in apagados)
 }

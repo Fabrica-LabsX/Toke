@@ -76,7 +76,14 @@ object InMemoryOperationStore {
 
     private suspend fun cargarDeDisco(uid: String) {
         val guardadas = localStore?.leerUnaVez(uid) ?: emptyList()
-        _operaciones.value = guardadas
+        if (currentSessionUid != uid) return
+        val actuales = _operaciones.value
+        _operaciones.value = if (actuales.isEmpty()) {
+            guardadas
+        } else {
+            val idsEnMemoria = actuales.map { it.id }.toSet()
+            actuales + guardadas.filter { it.id !in idsEnMemoria }
+        }
     }
 
     /** Invalida explícitamente la generación de un negocio bajo su mutex. */
@@ -185,6 +192,7 @@ object InMemoryOperationStore {
 
 
     fun sincronizar(negocioIdSincronizado: String, nuevasOperaciones: List<Operacion>) {
+        generacionesPorNegocio.computeIfAbsent(negocioIdSincronizado) { AtomicLong(0L) }.incrementAndGet()
         val operacionLocales = _operaciones.value
         val idsOffline = OperacionPendienteStore.operacionesPendientes.value.map { it.id }.toSet()
 
@@ -245,17 +253,20 @@ object InMemoryOperationStore {
 
         val remotas = result.getOrNull() ?: return
         
-        // Filtrar remotas pertenecientes al contexto Mirror
-        // El dueño/admin ve todo; el trabajador ve lo sin asignar, lo asignado a él y confirmadas generales.
+        // Filtrar remotas pertenecientes al contexto Mirror.
+        // Con 0 o 1 trabajador activo (asignación deshabilitada), todo cobro del negocio es visible.
         val esDueno = esDuenoOAdminEnNegocio(negocioId, sessionUidInicio)
-        val remotasMirror = remotas.filter { esVisibleEnMirror(it, negocioId, sessionUidInicio, esDueno) }
+        val asignacionHabilitada = asignacionHabilitadaEnNegocio(negocioId)
+        val remotasMirror = remotas.filter {
+            esVisibleEnMirror(it, negocioId, sessionUidInicio, esDueno, asignacionHabilitada)
+        }
 
         val candidateIdsParaVerificar = _operaciones.value.filter { op ->
             op.negocioId == negocioId &&
                     op.id !in idsEnVuelo &&
                     op.id !in OperacionPendienteStore.operacionesPendientes.value.map { it.id } &&
                     op.origen is OrigenOperacion.Detectada &&
-                    esVisibleEnMirror(op, negocioId, sessionUidInicio, esDueno) &&
+                    esVisibleEnMirror(op, negocioId, sessionUidInicio, esDueno, asignacionHabilitada) &&
                     remotasMirror.none { it.id == op.id }
         }.map { it.id }
 
@@ -267,7 +278,7 @@ object InMemoryOperationStore {
             singleResult.onSuccess { remoteOp ->
                 if (remoteOp == null) {
                     idsParaEliminar.add(candId)
-                } else if (esVisibleEnMirror(remoteOp, negocioId, sessionUidInicio, esDueno)) {
+                } else if (esVisibleEnMirror(remoteOp, negocioId, sessionUidInicio, esDueno, asignacionHabilitada)) {
                     operacionesParaActualizar.add(remoteOp)
                 } else {
                     idsParaEliminar.add(candId)
@@ -322,7 +333,7 @@ object InMemoryOperationStore {
      */
     internal suspend fun reconciliarDelta(
         negocioId: String,
-        ventanaSuperposicionMs: Long = 5_000L,
+        ventanaSuperposicionMs: Long = 60_000L,
         repositoryOverride: OperacionRepositoryContract? = null
     ) {
         val repo = repositoryOverride ?: repository
@@ -348,7 +359,10 @@ object InMemoryOperationStore {
 
         val remotas = result.getOrNull() ?: return
         val esDueno = esDuenoOAdminEnNegocio(negocioId, sessionUidInicio)
-        val remotasVisibles = remotas.filter { esVisibleEnMirror(it, negocioId, sessionUidInicio, esDueno) }
+        val asignacionHabilitada = asignacionHabilitadaEnNegocio(negocioId)
+        val remotasVisibles = remotas.filter {
+            esVisibleEnMirror(it, negocioId, sessionUidInicio, esDueno, asignacionHabilitada)
+        }
         LogSeguro.d("InMemoryOperationStore", "Refetch delta ${negocioId.take(8)}: ${remotasVisibles.size} operaciones")
         if (remotasVisibles.isEmpty()) return
 
@@ -379,17 +393,34 @@ object InMemoryOperationStore {
         }
     }
 
+    internal fun asignacionHabilitadaEnNegocio(negocioId: String): Boolean {
+        val localesActivos = RelacionCuentaNegocioStore.relaciones.value.count { rel ->
+            rel.negocioId == negocioId &&
+                rel.rol == com.flabs.cobrate.core.model.RolCuentaNegocio.TRABAJADOR &&
+                rel.estado == com.flabs.cobrate.core.model.EstadoRelacion.ACTIVA
+        }
+        val servidor = com.flabs.cobrate.features.planes.PlanStore.estadoPara(negocioId)?.trabajadoresActivos
+        val activadaPorElDueno = com.flabs.cobrate.features.operaciones.AsignacionPreferencia.activada(negocioId)
+        return com.flabs.cobrate.features.operaciones.AsignacionLogica.habilitada(
+            localesActivos = localesActivos,
+            servidor = servidor,
+            activadaPorElDueno = activadaPorElDueno,
+        )
+    }
+
     internal fun esVisibleEnMirror(
         op: Operacion,
         negocioId: String,
         sessionUid: String,
-        esDuenoOAdmin: Boolean
+        esDuenoOAdmin: Boolean,
+        asignacionHabilitada: Boolean = true,
     ): Boolean =
         op.negocioId == negocioId && (
             esDuenoOAdmin ||
+                !asignacionHabilitada ||
                 op.estado == EstadoOperacion.SIN_ASIGNAR ||
                 op.trabajadorAsignadoId == sessionUid ||
-                (op.estado == EstadoOperacion.CONFIRMADA && op.trabajadorAsignadoId == null)
+                op.trabajadorAsignadoId == null
         )
 
     private fun esDuenoOAdminEnNegocio(negocioId: String, uid: String): Boolean {
