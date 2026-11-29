@@ -42,6 +42,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.flabs.cobrate.R
 import com.flabs.cobrate.components.TokeIcons
 import com.flabs.cobrate.core.data.ConfiguracionDeVozStore
+import com.flabs.cobrate.core.data.CuentaStore
+import com.flabs.cobrate.core.data.NegocioStore
 import com.flabs.cobrate.core.logic.AndroidTtsVoiceEngine
 import com.flabs.cobrate.core.model.ConfiguracionDeVoz
 import com.flabs.cobrate.core.model.ModoVoz
@@ -72,7 +74,15 @@ fun VoiceSettingsScreen(
     val ttsDisponible by ttsEngine.disponible.collectAsState()
     val hablando by ttsEngine.hablando.collectAsState()
     val planEstado by PlanStore.estado.collectAsState()
-    val puedeBasico = PlanLogica.puedeVozBasica(planEstado?.plan)
+    val sesionActual by CuentaStore.sesionActual.collectAsState()
+    val negocios by NegocioStore.negocios.collectAsState()
+    val negocioActivoId by NegocioStore.negocioActivoId.collectAsState()
+    val esDuenoDeAlgunNegocio = remember(sesionActual?.id, negocios) {
+        val uid = sesionActual?.id
+        uid != null && negocios.any { it.dueñoCuentaId == uid }
+    }
+    val planNegocio = negocioActivoId?.let { PlanStore.estadoPara(it)?.plan } ?: planEstado?.plan
+    val puedeBasico = PlanLogica.puedeVozBasica(planNegocio)
     var verActivacion by remember { mutableStateOf(false) }
     // En Free la voz es Cauteloso aunque antes quedara guardado Básico.
     val modoEfectivo = if (puedeBasico) config.modo else ModoVoz.CAUTELOSO
@@ -114,7 +124,13 @@ fun VoiceSettingsScreen(
             ConfiguracionDeVozStore.actualizar { it.copy(activada = activa) }
         }
 
-        if (config.activada) {
+        if (esDuenoDeAlgunNegocio) {
+            TarjetaEscucharMisCobros(paleta, config.escucharMisCobros) { escuchar ->
+                ConfiguracionDeVozStore.actualizar { it.copy(escucharMisCobros = escuchar) }
+            }
+        }
+
+        if (config.activada || (esDuenoDeAlgunNegocio && config.escucharMisCobros)) {
             Text(
                 text = "QUÉ TANTO DICE",
                 style = TextStyle(fontFamily = PlusJakartaSans, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.8.sp),
@@ -154,8 +170,36 @@ fun VoiceSettingsScreen(
 
 @Composable
 private fun TarjetaActivacion(paleta: TokePaleta, activada: Boolean, onCambia: (Boolean) -> Unit) {
+    TarjetaInterruptorVoz(
+        paleta = paleta,
+        titulo = "Avisar los pagos en voz alta",
+        descripcion = "Cuando llega un pago, el celular lo dice.",
+        activado = activada,
+        onCambia = onCambia,
+    )
+}
+
+@Composable
+private fun TarjetaEscucharMisCobros(paleta: TokePaleta, activado: Boolean, onCambia: (Boolean) -> Unit) {
+    TarjetaInterruptorVoz(
+        paleta = paleta,
+        titulo = "Escuchar mis cobros",
+        descripcion = "Cuando este celular detecte un pago de Yape de tu negocio, Toke lo dirá en voz alta. No muestra ningún aviso nuevo y respeta el modo de voz que elegiste.",
+        activado = activado,
+        onCambia = onCambia,
+    )
+}
+
+@Composable
+private fun TarjetaInterruptorVoz(
+    paleta: TokePaleta,
+    titulo: String,
+    descripcion: String,
+    activado: Boolean,
+    onCambia: (Boolean) -> Unit,
+) {
     Surface(
-        onClick = { onCambia(!activada) },
+        onClick = { onCambia(!activado) },
         shape = RoundedCornerShape(20.dp),
         color = paleta.tarjeta,
         border = BorderStroke(1.dp, paleta.borde),
@@ -164,19 +208,19 @@ private fun TarjetaActivacion(paleta: TokePaleta, activada: Boolean, onCambia: (
         Row(modifier = Modifier.padding(TokeMedidas.PaddingTarjeta), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Avisar los pagos en voz alta",
+                    text = titulo,
                     style = TextStyle(fontFamily = PlusJakartaSans, fontWeight = FontWeight.Bold, fontSize = 16.sp),
                     color = paleta.textoPrincipal,
                 )
                 Text(
-                    text = "Cuando llega un pago, el celular lo dice.",
+                    text = descripcion,
                     style = TextStyle(fontFamily = PlusJakartaSans, fontWeight = FontWeight.Medium, fontSize = 13.sp),
                     color = paleta.textoSecundario,
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
             Switch(
-                checked = activada,
+                checked = activado,
                 onCheckedChange = onCambia,
                 colors = SwitchDefaults.colors(
                     checkedTrackColor = paleta.verde,

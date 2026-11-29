@@ -100,6 +100,7 @@ class TokeNotificationListenerService : NotificationListenerService() {
         AlertaStore.init(this)
         InMemoryOperationStore.init(this)
         ConfiguracionDeVozStore.init(this)
+        com.flabs.cobrate.core.logic.RegistroAvisos.init(this)
         MetodoDeCobroStore.init(this)
         EstadoServiciosStore.init(this)
         
@@ -357,7 +358,16 @@ class TokeNotificationListenerService : NotificationListenerService() {
             }
 
             InMemoryOperationStore.agregar(operacionFinal)
-                .onSuccess { OperationNotifier.notificar(this@TokeNotificationListenerService, operacionFinal) }
+                .onSuccess {
+                    ConfiguracionDeVozStore.asegurarCargado(this@TokeNotificationListenerService)
+                    com.flabs.cobrate.core.logic.RegistroAvisos.asegurarCargado(this@TokeNotificationListenerService)
+                    OperationNotifier.notificar(
+                        context = this@TokeNotificationListenerService,
+                        operacion = operacionFinal,
+                        esEventoEnVivo = true,
+                        detectadoEnEsteDispositivo = true,
+                    )
+                }
                 .onFailure { LogSeguro.e(TAG, "Error creando operación detectada", it) }
         }
 

@@ -24,7 +24,9 @@ data class ConfiguracionDeVoz(
     // ¿Reproducir un efecto de sonido de entrada al anunciar?
     val efectoSonidoActivado: Boolean = false,
     // Id del efecto de sonido seleccionado (null si no aplica).
-    val efectoSonidoId: String? = null
+    val efectoSonidoId: String? = null,
+    // Interruptor exclusivo para cuentas dueñas: dicta cobros Yape detectados en este celular sin mostrar notificación.
+    val escucharMisCobros: Boolean = false
 ) {
     companion object {
         val POR_DEFECTO = ConfiguracionDeVoz()

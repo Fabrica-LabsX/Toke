@@ -65,7 +65,8 @@ internal class ConfiguracionDeVozLocalStore(private val context: Context) {
         val velocidad: Float = 1.0f,
         val vibrarAlAnunciar: Boolean = true,
         val efectoSonidoActivado: Boolean = false,
-        val efectoSonidoId: String? = null
+        val efectoSonidoId: String? = null,
+        val escucharMisCobros: Boolean = false
     )
 }
 
@@ -79,7 +80,8 @@ private fun ConfiguracionDeVoz.aDto(): ConfiguracionDeVozLocalStore.Configuracio
         velocidad = velocidad,
         vibrarAlAnunciar = vibrarAlAnunciar,
         efectoSonidoActivado = efectoSonidoActivado,
-        efectoSonidoId = efectoSonidoId
+        efectoSonidoId = efectoSonidoId,
+        escucharMisCobros = escucharMisCobros
     )
 
 internal fun ConfiguracionDeVozLocalStore.ConfiguracionDeVozDto.aModelo(): ConfiguracionDeVoz =
@@ -90,5 +92,6 @@ internal fun ConfiguracionDeVozLocalStore.ConfiguracionDeVozDto.aModelo(): Confi
         velocidad = velocidad,
         vibrarAlAnunciar = vibrarAlAnunciar,
         efectoSonidoActivado = efectoSonidoActivado,
-        efectoSonidoId = efectoSonidoId
+        efectoSonidoId = efectoSonidoId,
+        escucharMisCobros = escucharMisCobros
     )

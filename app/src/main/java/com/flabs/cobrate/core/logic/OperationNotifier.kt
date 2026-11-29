@@ -9,10 +9,12 @@ import com.flabs.cobrate.core.data.CuentaStore
 import com.flabs.cobrate.core.data.EstadoOperativoStore
 import com.flabs.cobrate.core.data.NegocioStore
 import com.flabs.cobrate.core.data.RelacionCuentaNegocioStore
+import com.flabs.cobrate.core.model.ConfiguracionDeVoz
 import com.flabs.cobrate.core.model.EstadoOperacion
 import com.flabs.cobrate.core.model.EstadoRelacion
 import com.flabs.cobrate.core.model.ModoVoz
 import com.flabs.cobrate.core.model.Operacion
+import com.flabs.cobrate.features.planes.Plan
 import com.flabs.cobrate.features.planes.PlanLogica
 import com.flabs.cobrate.features.planes.PlanStore
 
@@ -31,9 +33,17 @@ enum class ResultadoNotificacion {
     CANAL_SILENCIADO,
 }
 
+/** Plan de ejecución de voz y notificación derivado de rol, plan y configuración vigente. */
+internal data class PlanVozCobro(
+    val publicarNotificacion: Boolean,
+    val vibrar: Boolean,
+    val frase: String?,
+    val velocidad: Float,
+)
+
 /**
  * Orquestador de avisos al usuario (Android, Voz, Vibración) tras una operación exitosa.
- * CAPA-REALTIME paso 2 + CAPA 65 (P2).
+ * CAPA-REALTIME paso 2 + CAPA 65 (P2) + CAPA 75 (P12).
  */
 object OperationNotifier {
     private const val TAG = "OperationNotifier"
@@ -50,16 +60,55 @@ object OperationNotifier {
         return (ahoraMs - marcaCreacion) <= VENTANA_AVISO_MS
     }
 
+    /** Resuelve la frase, velocidad, vibración y si corresponde publicar notificación Android. */
+    internal fun prepararPlanVoz(
+        configGuardada: ConfiguracionDeVoz,
+        plan: Plan?,
+        operacion: Operacion,
+        accion: AccionAvisoCobro,
+    ): PlanVozCobro? {
+        if (accion == AccionAvisoCobro.OMITIR) return null
+        val configEfectiva = if (PlanLogica.puedeVozBasica(plan)) configGuardada
+        else configGuardada.copy(modo = ModoVoz.CAUTELOSO)
+        val publicarNotificacion = accion == AccionAvisoCobro.NOTIFICACION_Y_VOZ_COLABORADOR
+        val hablar = when (accion) {
+            AccionAvisoCobro.SOLO_VOZ_DUENO -> configGuardada.escucharMisCobros
+            AccionAvisoCobro.NOTIFICACION_Y_VOZ_COLABORADOR -> configGuardada.activada
+            AccionAvisoCobro.OMITIR -> false
+        }
+        val frase = if (hablar) {
+            val billetera = operacion.metodoPago?.name?.lowercase()?.replaceFirstChar { it.uppercase() }
+            val cliente = operacion.pagador
+                ?: PagadorExtractor.resolverPagadorDesdeSnapshot(
+                    operacion.notifSnapshotTitulo,
+                    operacion.notifSnapshotTexto
+                )
+            VoicePhraseBuilder.construirFrase(
+                config = configEfectiva,
+                monto = operacion.monto,
+                cliente = cliente,
+                billetera = billetera,
+            )
+        } else null
+        return PlanVozCobro(
+            publicarNotificacion = publicarNotificacion,
+            vibrar = configEfectiva.vibrarAlAnunciar && (publicarNotificacion || hablar),
+            frase = frase,
+            velocidad = configEfectiva.velocidad,
+        )
+    }
+
     /**
      * Dispara los avisos correspondientes para una operación y devuelve un [ResultadoNotificacion]
      * explícito para coordinar reintentos y deduplicación entre FCM y Realtime.
-     * Solo notifica cuando [esEventoEnVivo] es true (INSERT Realtime o push FCM) y dentro de 10 min.
+     * Solo notifica cuando [esEventoEnVivo] es true (INSERT Realtime, push FCM o detección local) y dentro de 10 min.
      */
     fun notificar(
         context: Context,
         operacion: Operacion,
         esEventoEnVivo: Boolean = true,
-        ahoraMs: Long = System.currentTimeMillis()
+        ahoraMs: Long = System.currentTimeMillis(),
+        detectadoEnEsteDispositivo: Boolean = false,
     ): ResultadoNotificacion {
         val opTag = operacion.id.take(8)
         RegistroAvisos.init(context)
@@ -85,19 +134,23 @@ object OperationNotifier {
             return ResultadoNotificacion.SIN_SESION
         }
 
+        val esDueno = NegocioStore.negocios.value
+            .find { it.id == operacion.negocioId }?.dueñoCuentaId == cuentaId
         val relacion = RelacionCuentaNegocioStore.relaciones.value.find {
             it.cuentaId == cuentaId && it.negocioId == operacion.negocioId
         }
-        if (relacion?.estado != EstadoRelacion.ACTIVA) {
+        if (!esDueno && relacion?.estado != EstadoRelacion.ACTIVA) {
             LogSeguro.d(TAG, "Notificación omitida ($opTag): relación=${relacion?.estado}")
             return ResultadoNotificacion.RELACION_INACTIVA
         }
 
-        // El "pago confirmado" (notificación y voz) es para el trabajador o colaborador; el dueño solo
-        // recibe los avisos de "esperando red" y "cobro no enviado".
-        val esDueno = NegocioStore.negocios.value
-            .find { it.id == operacion.negocioId }?.dueñoCuentaId == cuentaId
-        if (!DestinatarioAviso.avisaPagoConfirmado(esDueno)) {
+        val configGuardada = ConfiguracionDeVozStore.configuracion.value
+        val accion = DestinatarioAviso.decidirAviso(
+            esDuenoDelNegocio = esDueno,
+            escucharMisCobrosDueno = configGuardada.escucharMisCobros,
+            detectadoEnEsteDispositivo = detectadoEnEsteDispositivo,
+        )
+        if (accion == AccionAvisoCobro.OMITIR) {
             LogSeguro.d(TAG, "Notificación omitida ($opTag): dueño del negocio")
             return ResultadoNotificacion.NO_DESTINATARIO
         }
@@ -112,71 +165,64 @@ object OperationNotifier {
             return ResultadoNotificacion.DUPLICADO
         }
 
-        if (!PermisoPublicarNotificaciones.estaConcedido(context)) {
-            LogSeguro.w(TAG, "Permiso POST_NOTIFICATIONS denegado ($opTag)", null)
-            return ResultadoNotificacion.SIN_PERMISO_NOTIFICACIONES
-        }
+        val planNegocio = PlanStore.estadoPara(operacion.negocioId)?.plan ?: PlanStore.plan
+        val modoCauteloso = configGuardada.modo == ModoVoz.CAUTELOSO ||
+            !PlanLogica.puedeVozBasica(planNegocio)
 
-        when (AndroidNotifier.diagnosticarCanalCobros(context)) {
-            AndroidNotifier.EstadoCanalCobros.NOTIFICACIONES_DESACTIVADAS -> {
-                LogSeguro.w(TAG, "Notificaciones deshabilitadas en sistema ($opTag)", null)
+        if (accion == AccionAvisoCobro.NOTIFICACION_Y_VOZ_COLABORADOR) {
+            if (!PermisoPublicarNotificaciones.estaConcedido(context)) {
+                LogSeguro.w(TAG, "Permiso POST_NOTIFICATIONS denegado ($opTag)", null)
                 return ResultadoNotificacion.SIN_PERMISO_NOTIFICACIONES
             }
-            AndroidNotifier.EstadoCanalCobros.CANAL_SILENCIADO -> {
-                LogSeguro.w(TAG, "Canal de cobros silenciado por el usuario en Android ($opTag)", null)
-                return ResultadoNotificacion.CANAL_SILENCIADO
+
+            when (AndroidNotifier.diagnosticarCanalCobros(context)) {
+                AndroidNotifier.EstadoCanalCobros.NOTIFICACIONES_DESACTIVADAS -> {
+                    LogSeguro.w(TAG, "Notificaciones deshabilitadas en sistema ($opTag)", null)
+                    return ResultadoNotificacion.SIN_PERMISO_NOTIFICACIONES
+                }
+                AndroidNotifier.EstadoCanalCobros.CANAL_SILENCIADO -> {
+                    LogSeguro.w(TAG, "Canal de cobros silenciado por el usuario en Android ($opTag)", null)
+                    return ResultadoNotificacion.CANAL_SILENCIADO
+                }
+                AndroidNotifier.EstadoCanalCobros.HABILITADO -> Unit
             }
-            AndroidNotifier.EstadoCanalCobros.HABILITADO -> Unit
-        }
 
-        val monto = operacion.monto
-        val modoCauteloso = ConfiguracionDeVozStore.configuracion.value.modo == ModoVoz.CAUTELOSO ||
-            !PlanLogica.puedeVozBasica(PlanStore.plan)
-
-        com.flabs.cobrate.features.operaciones.AsignacionPreferencia.init(context)
-        val trabajadoresLocalesActivos = RelacionCuentaNegocioStore.relaciones.value.count {
-            it.negocioId == operacion.negocioId &&
-                it.rol == com.flabs.cobrate.core.model.RolCuentaNegocio.TRABAJADOR &&
-                it.estado == EstadoRelacion.ACTIVA
-        }
-        val asignacionHabilitada = com.flabs.cobrate.features.operaciones.AsignacionLogica.habilitada(
-            localesActivos = trabajadoresLocalesActivos,
-            servidor = PlanStore.estado.value?.trabajadoresActivos,
-            activadaPorElDueno = com.flabs.cobrate.features.operaciones.AsignacionPreferencia.activada(operacion.negocioId),
-        )
-
-        val contenido = NotificacionesInternas.notificacionCobro(
-            operacion = operacion,
-            modoCauteloso = modoCauteloso,
-            asignacionHabilitada = asignacionHabilitada
-        )
-
-        AndroidNotifier.mostrarCobro(context, contenido.titulo, contenido.texto, operacion.id)
-        RegistroAvisos.marcarCompletado(operacion.id)
-        LogSeguro.d(TAG, "Notificación publicada en Android ($opTag, estado=${operacion.estado})")
-
-        // Voz y Vibración (CAPA 14+ / CAPA 66 P3)
-        val configGuardada = ConfiguracionDeVozStore.configuracion.value
-        val config = if (PlanLogica.puedeVozBasica(PlanStore.plan)) configGuardada
-        else configGuardada.copy(modo = ModoVoz.CAUTELOSO)
-        if (config.vibrarAlAnunciar) {
-            vibrar(context)
-        }
-
-        if (config.activada) {
-            val billetera = operacion.metodoPago?.name?.lowercase()?.replaceFirstChar { it.uppercase() }
-            val cliente = operacion.pagador
-                ?: PagadorExtractor.resolverPagadorDesdeSnapshot(
-                    operacion.notifSnapshotTitulo,
-                    operacion.notifSnapshotTexto
-                )
-            val frase = VoicePhraseBuilder.construirFrase(
-                config = config,
-                monto = monto,
-                cliente = cliente,
-                billetera = billetera
+            com.flabs.cobrate.features.operaciones.AsignacionPreferencia.init(context)
+            val trabajadoresLocalesActivos = RelacionCuentaNegocioStore.relaciones.value.count {
+                it.negocioId == operacion.negocioId &&
+                    it.rol == com.flabs.cobrate.core.model.RolCuentaNegocio.TRABAJADOR &&
+                    it.estado == EstadoRelacion.ACTIVA
+            }
+            val asignacionHabilitada = com.flabs.cobrate.features.operaciones.AsignacionLogica.habilitada(
+                localesActivos = trabajadoresLocalesActivos,
+                servidor = PlanStore.estadoPara(operacion.negocioId)?.trabajadoresActivos,
+                activadaPorElDueno = com.flabs.cobrate.features.operaciones.AsignacionPreferencia.activada(operacion.negocioId),
             )
-            obtenerSpeaker(context).hablar(frase, config.velocidad)
+
+            val contenido = NotificacionesInternas.notificacionCobro(
+                operacion = operacion,
+                modoCauteloso = modoCauteloso,
+                asignacionHabilitada = asignacionHabilitada
+            )
+
+            AndroidNotifier.mostrarCobro(context, contenido.titulo, contenido.texto, operacion.id)
+            LogSeguro.d(TAG, "Notificación publicada en Android ($opTag, estado=${operacion.estado})")
+        }
+
+        RegistroAvisos.marcarCompletado(operacion.id)
+
+        // Voz y Vibración (CAPA 14+ / CAPA 66 P3 / CAPA 75 P12)
+        val planVoz = prepararPlanVoz(configGuardada, planNegocio, operacion, accion)
+        if (planVoz != null) {
+            if (planVoz.vibrar) {
+                vibrar(context)
+            }
+            if (planVoz.frase != null) {
+                obtenerSpeaker(context).hablar(planVoz.frase, planVoz.velocidad)
+                if (accion == AccionAvisoCobro.SOLO_VOZ_DUENO) {
+                    LogSeguro.d(TAG, "Voz local de dueño reproducida sin notificación ($opTag)")
+                }
+            }
         }
 
         return ResultadoNotificacion.MOSTRADA
