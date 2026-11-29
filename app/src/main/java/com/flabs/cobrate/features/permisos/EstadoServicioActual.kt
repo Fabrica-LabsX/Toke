@@ -16,6 +16,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.flabs.cobrate.core.data.CuentaStore
 import com.flabs.cobrate.core.data.RelacionCuentaNegocioStore
+import com.flabs.cobrate.core.logic.PermisoPublicarNotificaciones
 import com.flabs.cobrate.core.logic.PermisosChecker
 import com.flabs.cobrate.core.logic.RequisitosPermisos
 
@@ -23,6 +24,8 @@ import com.flabs.cobrate.core.logic.RequisitosPermisos
 data class PermisosActuales(
     val accesoNotificaciones: Boolean,
     val bateriaSinRestricciones: Boolean,
+    /** El sistema permite a TOKE mostrar notificaciones (permiso de Android 13+ o interruptor de Ajustes). */
+    val avisos: Boolean = true,
 )
 
 /**
@@ -36,19 +39,21 @@ fun rememberPermisosActuales(): PermisosActuales {
 
     var acceso by remember { mutableStateOf(PermisosChecker.accesoNotificacionesConcedido(context)) }
     var bateria by remember { mutableStateOf(PermisosChecker.segundoPlanoSinRestricciones(context)) }
+    var avisos by remember { mutableStateOf(PermisoPublicarNotificaciones.estaConcedido(context)) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 acceso = PermisosChecker.accesoNotificacionesConcedido(context)
                 bateria = PermisosChecker.segundoPlanoSinRestricciones(context)
+                avisos = PermisoPublicarNotificaciones.estaConcedido(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    return PermisosActuales(accesoNotificaciones = acceso, bateriaSinRestricciones = bateria)
+    return PermisosActuales(accesoNotificaciones = acceso, bateriaSinRestricciones = bateria, avisos = avisos)
 }
 
 /**
@@ -70,5 +75,7 @@ fun rememberEstadoServicio(): EstadoServicio {
         accesoConcedido = permisos.accesoNotificaciones,
         requiereBateria = EvaluadorServicio.requiereBateria(requisitos),
         bateriaSinRestricciones = permisos.bateriaSinRestricciones,
+        requiereAvisos = EvaluadorServicio.requiereAvisos(requisitos),
+        avisosConcedido = permisos.avisos,
     )
 }

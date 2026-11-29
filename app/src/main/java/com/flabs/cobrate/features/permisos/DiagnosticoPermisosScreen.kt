@@ -4,6 +4,10 @@
 package com.flabs.cobrate.features.permisos
 import com.flabs.cobrate.ui.theme.TokeMedidas
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +30,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -64,16 +72,49 @@ fun DiagnosticoPermisosScreen(
     val accesoNotificaciones = permisosActuales.accesoNotificaciones
     val sinRestriccionesBateria = permisosActuales.bateriaSinRestricciones
 
+    val avisosConcedidos = permisosActuales.avisos
+
     val requiereAcceso = EvaluadorServicio.requiereAccesoNotificaciones(requisitos)
     val requiereBateria = EvaluadorServicio.requiereBateria(requisitos)
+    val requiereAvisos = EvaluadorServicio.requiereAvisos(requisitos)
     val estado = EvaluadorServicio.evaluar(
         requiereAcceso = requiereAcceso,
         accesoConcedido = accesoNotificaciones,
         requiereBateria = requiereBateria,
         bateriaSinRestricciones = sinRestriccionesBateria,
+        requiereAvisos = requiereAvisos,
+        avisosConcedido = avisosConcedidos,
     )
 
+    // Permiso de Android 13+ para mostrar notificaciones. Si el sistema ya no deja preguntar
+    // (lo rechazaron dos veces), la respuesta llega al instante sin mostrar diálogo: en ese caso
+    // se abre Ajustes para que lo activen a mano.
+    var instanteSolicitud by remember { mutableLongStateOf(0L) }
+    val lanzadorAvisos = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { concedido ->
+        val sinDialogo = System.currentTimeMillis() - instanteSolicitud < 500L
+        if (!concedido && sinDialogo) PermisosAjustes.abrirAvisos(context)
+    }
+
     val permisos = buildList {
+        if (requiereAvisos) {
+            add(
+                PermisoUi(
+                    icono = if (avisosConcedidos) TokeIcons.CampanaAlerta else TokeIcons.CampanaAlertaAmbar,
+                    titulo = "Avisos de cobro",
+                    descripcion = "Muestra una notificación en este celular cada vez que entra un cobro.",
+                    concedido = avisosConcedidos,
+                    resaltado = !avisosConcedidos,
+                    onActivar = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            instanteSolicitud = System.currentTimeMillis()
+                            lanzadorAvisos.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            PermisosAjustes.abrirAvisos(context)
+                        }
+                    },
+                ),
+            )
+        }
         if (requiereAcceso) {
             add(
                 PermisoUi(

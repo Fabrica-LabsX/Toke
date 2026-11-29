@@ -63,4 +63,41 @@ class EvaluadorServicioTest {
         assertTrue(EvaluadorServicio.requiereAccesoNotificaciones(emptySet()))
         assertTrue(EvaluadorServicio.requiereBateria(emptySet()))
     }
+
+    @Test
+    fun sinPermisoDeAvisosElServicioEstaDesactivado_aunqueTodoLoDemasEsteBien() {
+        assertEquals(
+            EstadoServicio.DESACTIVADO,
+            EvaluadorServicio.evaluar(
+                requiereAcceso = false,
+                accesoConcedido = false,
+                requiereBateria = true,
+                bateriaSinRestricciones = true,
+                requiereAvisos = true,
+                avisosConcedido = false,
+            ),
+        )
+    }
+
+    @Test
+    fun conAvisosConcedidosYTodoLoDemasEstaOperativo() {
+        assertEquals(
+            EstadoServicio.OPERATIVO,
+            EvaluadorServicio.evaluar(
+                requiereAcceso = true,
+                accesoConcedido = true,
+                requiereBateria = true,
+                bateriaSinRestricciones = true,
+                requiereAvisos = true,
+                avisosConcedido = true,
+            ),
+        )
+    }
+
+    @Test
+    fun losAvisosSeRequierenParaTodosLosRolesYSinInformacion() {
+        assertTrue(EvaluadorServicio.requiereAvisos(setOf(Requisito.AVISOS, Requisito.BATERIA)))
+        assertTrue(EvaluadorServicio.requiereAvisos(emptySet()))
+        assertFalse(EvaluadorServicio.requiereAvisos(setOf(Requisito.BATERIA)))
+    }
 }

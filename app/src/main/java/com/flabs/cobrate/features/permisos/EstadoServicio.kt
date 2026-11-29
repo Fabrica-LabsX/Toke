@@ -27,13 +27,19 @@ object EvaluadorServicio {
     fun requiereBateria(requisitos: Set<Requisito>): Boolean =
         requisitos.isEmpty() || Requisito.BATERIA in requisitos
 
+    fun requiereAvisos(requisitos: Set<Requisito>): Boolean =
+        requisitos.isEmpty() || Requisito.AVISOS in requisitos
+
     fun evaluar(
         requiereAcceso: Boolean,
         accesoConcedido: Boolean,
         requiereBateria: Boolean,
         bateriaSinRestricciones: Boolean,
+        requiereAvisos: Boolean = false,
+        avisosConcedido: Boolean = true,
     ): EstadoServicio = when {
         requiereAcceso && !accesoConcedido -> EstadoServicio.DESACTIVADO
+        requiereAvisos && !avisosConcedido -> EstadoServicio.DESACTIVADO
         requiereBateria && !bateriaSinRestricciones -> EstadoServicio.PARCIAL
         else -> EstadoServicio.OPERATIVO
     }

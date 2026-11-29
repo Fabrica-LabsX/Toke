@@ -81,7 +81,6 @@ import com.flabs.cobrate.components.ItemMas
 import com.flabs.cobrate.components.ItemNav
 import com.flabs.cobrate.components.MasSheet
 import com.flabs.cobrate.components.OpcionCard
-import com.flabs.cobrate.components.PedirExencionBateria
 import com.flabs.cobrate.components.PedirPermisoNotificaciones
 import com.flabs.cobrate.components.TokeBottomBar
 import com.flabs.cobrate.components.TokeIcons
@@ -1101,7 +1100,7 @@ private fun InicioScreen(
     // Los avisos de permisos solo tienen sentido con un negocio abierto (Home), no en "¿Cómo deseas empezar?".
     if (misNegocios.isNotEmpty()) {
         PedirPermisoNotificaciones()
-        PedirExencionBateria()
+        // La exención de batería ya no se pide con diálogo: vive en "Permisos y Servicio".
     }
 
     // Sincronizar el negocio seleccionado con el BusinessViewModel para que los datos
