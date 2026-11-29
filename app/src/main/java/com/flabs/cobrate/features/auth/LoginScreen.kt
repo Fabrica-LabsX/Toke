@@ -8,9 +8,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -38,7 +40,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.flabs.cobrate.ui.theme.tokePaleta
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+
+private const val LOGIN_WATCHDOG_MS = 15_000L
 
 @Composable
 private fun Titulo(paleta: com.flabs.cobrate.ui.theme.TokePaleta, titulo: String, subtitulo: String? = null) =
@@ -87,6 +93,45 @@ fun LoginScreen(
 
     val scope = rememberCoroutineScope()
     val paleta = tokePaleta()
+    var accionEnCurso by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            FeedbackManager.setLoading(false)
+        }
+    }
+
+    fun ejecutarConWatchdog(
+        mensaje: String,
+        onReintentar: (() -> Unit)? = null,
+        alTimeout: (() -> Unit)? = null,
+        bloque: suspend () -> Unit,
+    ) {
+        if (accionEnCurso) return
+        scope.launch {
+            accionEnCurso = true
+            FeedbackManager.setLoading(true, mensaje)
+            try {
+                withTimeout(LOGIN_WATCHDOG_MS) {
+                    bloque()
+                }
+            } catch (_: TimeoutCancellationException) {
+                alTimeout?.invoke()
+                FeedbackManager.setLoading(false)
+                if (onReintentar != null) {
+                    FeedbackManager.showErrorWithRetry(
+                        message = "La conexión tardó demasiado. Intenta nuevamente.",
+                        onRetry = onReintentar,
+                    )
+                } else {
+                    FeedbackManager.showErrorMessage("La operación tardó demasiado. Intenta nuevamente.")
+                }
+            } finally {
+                accionEnCurso = false
+                FeedbackManager.setLoading(false)
+            }
+        }
+    }
 
     val handleVolver = {
         when (modoAuth) {
@@ -135,6 +180,20 @@ fun LoginScreen(
             // ---- MODO 1: LOGIN NORMAL ----
             ModoAuth.LOGIN -> {
                 Titulo(paleta, "Ingresa a tu cuenta", "¡Bienvenido de vuelta!")
+                lateinit var intentarEntrar: () -> Unit
+                intentarEntrar = {
+                    if (email.isBlank() || password.isBlank()) {
+                        FeedbackManager.showErrorMessage("Por favor ingresa tu correo y contraseña.")
+                    } else {
+                        ejecutarConWatchdog(
+                            mensaje = "Iniciando sesión...",
+                            onReintentar = intentarEntrar,
+                        ) {
+                            val result = authViewModel.iniciarSesion(email, password)
+                            result.onFailure { err -> FeedbackManager.showError(err) }
+                        }
+                    }
+                }
                 FormLogin(
                     paleta = paleta,
                     email = email,
@@ -144,18 +203,7 @@ fun LoginScreen(
                     passwordVisible = passwordVisible,
                     onAlternarVisible = { passwordVisible = !passwordVisible },
                     onOlvide = { modoAuth = ModoAuth.RECUPERACION_EMAIL },
-                    onEntrar = {
-                        if (email.isBlank() || password.isBlank()) {
-                            FeedbackManager.showErrorMessage("Por favor ingresa tu correo y contraseña.")
-                        } else {
-                            scope.launch {
-                                FeedbackManager.setLoading(true, "Iniciando sesión...")
-                                val result = authViewModel.iniciarSesion(email, password)
-                                FeedbackManager.setLoading(false)
-                                result.onFailure { err -> FeedbackManager.showError(err) }
-                            }
-                        }
-                    },
+                    onEntrar = { intentarEntrar() },
                     onCrear = {
                         modoAuth = ModoAuth.REGISTRO_PASOS
                         pasoRegistro = 1
@@ -178,10 +226,8 @@ fun LoginScreen(
                         if (!AccesoLogica.correoValido(email)) {
                             FeedbackManager.showErrorMessage("Ingresa un correo electrónico válido.")
                         } else {
-                            scope.launch {
-                                FeedbackManager.setLoading(true, "Enviando código...")
+                            ejecutarConWatchdog(mensaje = "Enviando código...") {
                                 val res = authViewModel.solicitarRecuperacionPassword(email)
-                                FeedbackManager.setLoading(false)
                                 res.onSuccess {
                                     FeedbackManager.showSuccess("Si el correo está registrado en TOKE!, recibirás un código.")
                                     modoAuth = ModoAuth.RECUPERACION_OTP
@@ -209,11 +255,12 @@ fun LoginScreen(
                         if (otpTokenRecuperacion.isBlank()) {
                             FeedbackManager.showErrorMessage("Ingresa el código de verificación.")
                         } else {
-                            scope.launch {
-                                FeedbackManager.setLoading(true, "Verificando código...")
+                            ejecutarConWatchdog(
+                                mensaje = "Verificando código...",
+                                alTimeout = { RecuperacionEnCurso.terminar() },
+                            ) {
                                 RecuperacionEnCurso.iniciar() // antes: verificar abre sesión y la navegación no debe saltar
                                 val res = authViewModel.verificarOtpRecuperacion(email, otpTokenRecuperacion)
-                                FeedbackManager.setLoading(false)
                                 res.onSuccess {
                                     FeedbackManager.showSuccess("Código verificado correctamente.")
                                     modoAuth = ModoAuth.RECUPERACION_PASSWORD
@@ -277,10 +324,8 @@ fun LoginScreen(
                             } else if (!AccesoLogica.correoValido(email)) {
                                 FeedbackManager.showErrorMessage("Ingresa un correo electrónico válido.")
                             } else {
-                                scope.launch {
-                                    FeedbackManager.setLoading(true, "Enviando código de confirmación...")
+                                ejecutarConWatchdog(mensaje = "Enviando código de confirmación...") {
                                     val res = authViewModel.solicitarOtpRegistro(email)
-                                    FeedbackManager.setLoading(false)
                                     res.onSuccess {
                                         FeedbackManager.showSuccess("Código enviado a $email")
                                         codigoRegistroVerificado = false
@@ -310,8 +355,10 @@ fun LoginScreen(
                             } else if (error != null) {
                                 FeedbackManager.showErrorMessage(error)
                             } else {
-                                scope.launch {
-                                    FeedbackManager.setLoading(true, "Verificando código...")
+                                ejecutarConWatchdog(
+                                    mensaje = "Verificando código...",
+                                    alTimeout = { RecuperacionEnCurso.terminar() },
+                                ) {
                                     // Verificar el código abre sesión: sin esta marca la app saltaría a Inicio y
                                     // cancelaría el guardado del nombre y la contraseña.
                                     RecuperacionEnCurso.iniciar()
@@ -319,17 +366,15 @@ fun LoginScreen(
                                         val verif = authViewModel.verificarOtpRegistro(email, otpTokenRegistro)
                                         if (verif.isFailure) {
                                             RecuperacionEnCurso.terminar()
-                                            FeedbackManager.setLoading(false)
                                             FeedbackManager.showErrorMessage(
                                                 com.flabs.cobrate.core.logic.ErrorMapper.amable(verif.exceptionOrNull(), "Código incorrecto o expirado.")
                                             )
-                                            return@launch
+                                            return@ejecutarConWatchdog
                                         }
                                         codigoRegistroVerificado = true
                                     }
                                     FeedbackManager.setLoading(true, "Completando registro...")
                                     val res = authViewModel.completarRegistro(nombreRegistro, passwordRegistro)
-                                    FeedbackManager.setLoading(false)
                                     res.onSuccess {
                                         // El nombre elegido reemplaza al que se dedujo del correo al abrir la sesión.
                                         CuentaStore.actualizarNombre(nombreRegistro)
@@ -368,10 +413,8 @@ fun LoginScreen(
                 TextButton(
                     onClick = {
                         mostrarDialogoConfirmarCierreOtrasSesiones = false
-                        scope.launch {
-                            FeedbackManager.setLoading(true, "Actualizando contraseña...")
+                        ejecutarConWatchdog(mensaje = "Actualizando contraseña...") {
                             val res = authViewModel.actualizarPasswordYRevocarOtros(nuevaPasswordRecuperacion)
-                            FeedbackManager.setLoading(false)
                             res.onSuccess {
                                 FeedbackManager.showSuccess("Contraseña actualizada. Otras sesiones han sido cerradas.")
                                 modoAuth = ModoAuth.LOGIN

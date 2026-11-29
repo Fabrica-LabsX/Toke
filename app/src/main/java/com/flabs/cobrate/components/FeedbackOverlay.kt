@@ -64,14 +64,19 @@ fun FeedbackOverlay() {
     var visible by remember { mutableStateOf(false) }
 
     LaunchedEffect(feedback) {
-        val actual = feedback ?: return@LaunchedEffect
-        if (actual.durationMillis == null) return@LaunchedEffect
+        val actual = feedback
+        if (actual == null || actual.durationMillis == null) {
+            visible = false
+            return@LaunchedEffect
+        }
         temporal = actual
         visible = true
         delay(DuracionAviso.milis(actual.message, actual.durationMillis))
         visible = false
         delay(200)
-        FeedbackManager.clear()
+        if (FeedbackManager.currentFeedback.value == actual) {
+            FeedbackManager.clear()
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {

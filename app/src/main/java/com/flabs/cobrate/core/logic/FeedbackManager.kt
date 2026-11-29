@@ -41,6 +41,21 @@ object FeedbackManager {
         _currentFeedback.value = FeedbackState(FeedbackType.ERROR, message)
     }
 
+    /** Muestra un error persistente temporalmente con acción "Reintentar" (CAPA 71 P8). */
+    fun showErrorWithRetry(
+        message: String,
+        actionLabel: String = "Reintentar",
+        onRetry: () -> Unit,
+    ) {
+        _currentFeedback.value = FeedbackState(
+            type = FeedbackType.ERROR,
+            message = message,
+            durationMillis = 8_000L,
+            action = onRetry,
+            actionLabel = actionLabel,
+        )
+    }
+
     /** Establece el estado de carga. */
     fun setLoading(isLoading: Boolean, message: String = "Cargando...") {
         if (isLoading) {

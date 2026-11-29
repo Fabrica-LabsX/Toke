@@ -201,6 +201,9 @@ class MainActivity : ComponentActivity() {
                 val omitida by com.flabs.cobrate.features.actualizacion.ActualizacionStore.opcionalDescartada.collectAsState()
                 val obligatoria = actualizacion as? com.flabs.cobrate.features.actualizacion.EstadoActualizacion.Obligatoria
                 val opcional = actualizacion as? com.flabs.cobrate.features.actualizacion.EstadoActualizacion.Opcional
+                LaunchedEffect(obligatoria != null) {
+                    if (obligatoria != null) com.flabs.cobrate.core.logic.FeedbackManager.setLoading(false)
+                }
                 Box {
                     // Versión no compatible: la pantalla de actualización reemplaza TODA la app (no se compone
                     // la navegación, así que Atrás, deep links o accesos directos no pueden saltarla).
@@ -254,6 +257,16 @@ fun CobrateApp() {
     // --- C9: Estado de navegación y BottomBar ---
     val backStackEntry by navController.currentBackStackEntryAsState()
     val rutaActual = backStackEntry?.destination?.route
+
+    // Limpiar loader global en cualquier cambio de ruta o al terminar inicialización/restauración de sesión (CAPA 71 P8)
+    LaunchedEffect(rutaActual) {
+        com.flabs.cobrate.core.logic.FeedbackManager.setLoading(false)
+    }
+    LaunchedEffect(estaInicializando, sesionActual?.id) {
+        if (!estaInicializando) {
+            com.flabs.cobrate.core.logic.FeedbackManager.setLoading(false)
+        }
+    }
 
     val rolActivo by negocioViewModel.rolActivo.collectAsState()
     val rolEfectivo by negocioViewModel.rolEfectivo.collectAsState()
