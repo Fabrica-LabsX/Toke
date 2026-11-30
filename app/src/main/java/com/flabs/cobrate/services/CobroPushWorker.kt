@@ -105,40 +105,51 @@ class CobroPushWorker(
             return Result.success()
         }
 
-        val repo = OperacionRepository()
-        val resultado = repo.obtenerPorId(operacionId)
+        val cacheada = InMemoryOperationStore.operaciones.value.find { it.id == operacionId }
+        val operacion = if (cacheada != null) {
+            com.flabs.cobrate.core.logic.SolicitudMetricas.registrarEvitadaPorCache("operaciones/obtenerPorId_push")
+            cacheada
+        } else {
+            val repo = OperacionRepository()
+            val resultado = repo.obtenerPorId(operacionId)
 
-        if (resultado.isFailure) {
-            val err = resultado.exceptionOrNull()
-            LogSeguro.w(TAG, "Error recuperable consultando operación $opTag (intento=$runAttemptCount)", err)
-            RegistroAvisos.liberarEnCurso(operacionId)
-            return if (runAttemptCount < MAX_REINTENTOS_RED) {
-                Result.retry()
-            } else {
-                AndroidNotifier.cancelar(applicationContext, AndroidNotifier.notifIdParaOperacion(operacionId))
-                Result.failure()
+            if (resultado.isFailure) {
+                val err = resultado.exceptionOrNull()
+                LogSeguro.w(TAG, "Error recuperable consultando operación $opTag (intento=$runAttemptCount)", err)
+                RegistroAvisos.liberarEnCurso(operacionId)
+                return if (runAttemptCount < MAX_REINTENTOS_RED) {
+                    Result.retry()
+                } else {
+                    AndroidNotifier.cancelar(applicationContext, AndroidNotifier.notifIdParaOperacion(operacionId))
+                    Result.failure()
+                }
             }
-        }
 
-        val operacion = resultado.getOrNull()
-        if (operacion == null) {
-            LogSeguro.w(TAG, "Operación $opTag devolvió null desde Supabase (intento=$runAttemptCount)", null)
-            RegistroAvisos.liberarEnCurso(operacionId)
-            return if (runAttemptCount < 2) {
-                Result.retry()
-            } else {
-                AndroidNotifier.cancelar(applicationContext, AndroidNotifier.notifIdParaOperacion(operacionId))
-                Result.failure()
+            val remota = resultado.getOrNull()
+            if (remota == null) {
+                LogSeguro.w(TAG, "Operación $opTag devolvió null desde Supabase (intento=$runAttemptCount)", null)
+                RegistroAvisos.liberarEnCurso(operacionId)
+                return if (runAttemptCount < 2) {
+                    Result.retry()
+                } else {
+                    AndroidNotifier.cancelar(applicationContext, AndroidNotifier.notifIdParaOperacion(operacionId))
+                    Result.failure()
+                }
             }
+            InMemoryOperationStore.aplicarCambioRemotoRealtime(remota)
+            remota
         }
 
         LogSeguro.d(TAG, "Operación $opTag recuperada (estado=${operacion.estado})")
-        InMemoryOperationStore.aplicarCambioRemotoRealtime(operacion)
-        PlanStore.refrescar(operacion.negocioId)
+        PlanStore.refrescar(operacion.negocioId, forzar = false)
 
-        val resNotif = OperationNotifier.notificar(applicationContext, operacion, esEventoEnVivo = true)
-        if (resNotif != ResultadoNotificacion.MOSTRADA && resNotif != ResultadoNotificacion.DUPLICADO) {
-            // Si no corresponde avisar (antigua, dueño, relación inactiva, permiso/canal), retiramos el aviso genérico.
+        val resNotif = runCatching {
+            OperationNotifier.notificar(applicationContext, operacion, esEventoEnVivo = true)
+        }.onFailure { err ->
+            LogSeguro.w(TAG, "Error no fatal al notificar operación $opTag; operación conservada en store", err)
+        }.getOrNull()
+        if (resNotif != null && resNotif != ResultadoNotificacion.MOSTRADA && resNotif != ResultadoNotificacion.DUPLICADO) {
+            // Si no corresponde avisar (antigua, dueño, relación inactiva, permiso/canal), retiramos cualquier aviso previo.
             AndroidNotifier.cancelar(applicationContext, AndroidNotifier.notifIdParaOperacion(operacionId))
             RegistroAvisos.liberarEnCurso(operacionId)
         }

@@ -10,6 +10,8 @@ import com.flabs.cobrate.core.model.OrigenOperacion
 import com.flabs.cobrate.core.model.TipoMetodoCobro
 import io.ktor.client.statement.HttpResponse
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -182,5 +184,38 @@ class OperacionRepositoryAuthTest {
         assertTrue(repo.crear(op).isSuccess)
         assertTrue(repo.crear(op).isSuccess)
         assertEquals(2, llamadas)
+    }
+
+    @Test
+    fun operacionDto_siempreSerializaOrigenTipoDetectadaInclusoConEncodeDefaultsFalse() {
+        val jsonSinDefaults = Json { encodeDefaults = false }
+        val dto = crearOperacionPrueba("op-ser-1").toDto(fechaCreacion = 1_700_000_000_123L)
+        val payload = jsonSinDefaults.encodeToString(dto)
+
+        assertTrue(
+            "origen_tipo debe serializarse explícitamente incluso con encodeDefaults=false: $payload",
+            payload.contains("\"origen_tipo\":\"DETECTADA\"")
+        )
+    }
+
+    @Test
+    fun lecturaSinSesion_noEjecutaConsultaYRetornaSesionNoDisponible() = runBlocking {
+        val proveedor = object : ProveedorSesionOperacion {
+            override suspend fun asegurarTokenVigente(forzarRefresco: Boolean): Result<String> =
+                Result.failure(SesionSupabaseNoDisponibleException(message = "Sin sesión"))
+        }
+        val repo = OperacionRepository(
+            proveedorSesion = proveedor,
+            validadorDueno = { _, _ -> true },
+            sesionLocalUidProvider = { "uid-dueno" }
+        )
+
+        val resNegocio = repo.obtenerDelNegocio("neg-1")
+        val resId = repo.obtenerPorId("op-1")
+
+        assertTrue(resNegocio.isFailure)
+        assertTrue(resNegocio.exceptionOrNull() is SesionSupabaseNoDisponibleException)
+        assertTrue(resId.isFailure)
+        assertTrue(resId.exceptionOrNull() is SesionSupabaseNoDisponibleException)
     }
 }

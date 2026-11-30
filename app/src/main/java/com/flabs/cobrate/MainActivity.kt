@@ -260,6 +260,7 @@ fun CobrateApp() {
 
     // Limpiar loader global en cualquier cambio de ruta o al terminar inicialización/restauración de sesión (CAPA 71 P8)
     LaunchedEffect(rutaActual) {
+        com.flabs.cobrate.core.logic.SolicitudMetricas.establecerPantalla(rutaActual)
         com.flabs.cobrate.core.logic.FeedbackManager.setLoading(false)
     }
     LaunchedEffect(estaInicializando, sesionActual?.id) {
@@ -431,7 +432,7 @@ fun CobrateApp() {
                 if (uid != null && encendido && CuentaStore.estadoSincronizacion.value != EstadoSincronizacionRemota.SINCRONIZANDO) {
                     LogSeguro.d("MainActivity", "[ON_RESUME] Sincronizando datos de ${uid.take(6)}")
                     scopeLifecycle.launch {
-                        CuentaStore.sincronizarDatos(uid).onSuccess {
+                        CuentaStore.sincronizarDatos(uid, forzar = false).onSuccess {
                             LogSeguro.d("MainActivity", "[ON_RESUME] Sincronización exitosa de ${uid.take(6)}")
                         }.onFailure { err ->
                             LogSeguro.w("MainActivity", "[ON_RESUME] Error en sincronización de ${uid.take(6)}", err)
@@ -441,11 +442,11 @@ fun CobrateApp() {
                     LogSeguro.d("MainActivity", "[ON_RESUME] Omitido por TOKE apagado o sin sesión.")
                 }
 
-                // El plan puede haber cambiado desde Supabase (activación manual): se vuelve a consultar.
+                // El plan puede haber cambiado desde Supabase (activación manual): se respeta TTL de caché.
                 if (uid != null) {
-                    scopeLifecycle.launch { com.flabs.cobrate.core.data.SesionUnicaStore.verificar() }
+                    scopeLifecycle.launch { com.flabs.cobrate.core.data.SesionUnicaStore.verificar(forzar = false) }
                     scopeLifecycle.launch {
-                        com.flabs.cobrate.features.planes.PlanStore.refrescar(NegocioStore.negocioActivoId.value)
+                        com.flabs.cobrate.features.planes.PlanStore.refrescar(NegocioStore.negocioActivoId.value, forzar = false)
                     }
                 }
 
@@ -524,9 +525,11 @@ fun CobrateApp() {
 
     // Registro del dispositivo en FCM / Supabase al iniciar sesión (CAPA 52 & CAPA 59)
     LaunchedEffect(sesionActual?.id, estadoOperativoEncendido) {
-        if (sesionActual?.id == null || !estadoOperativoEncendido) return@LaunchedEffect
+        val uidActual = sesionActual?.id ?: return@LaunchedEffect
+        if (!estadoOperativoEncendido) return@LaunchedEffect
+        RegistroDispositivos.init(context.applicationContext)
         scopeLifecycle.launch {
-            RegistroDispositivos.registrar(FirebaseProveedorDeToken(), DispositivoRepository())
+            RegistroDispositivos.registrar(FirebaseProveedorDeToken(), DispositivoRepository(), uid = uidActual, forzar = false)
                 .onSuccess {
                     LogSeguro.d("TokeSync", "Dispositivo registrado exitosamente para push")
                 }

@@ -77,13 +77,15 @@ class BusinessViewModel : ViewModel() {
     private val _equipoVisible = MutableStateFlow<List<MiembroEquipo>>(emptyList())
     val equipoVisible: StateFlow<List<MiembroEquipo>> = _equipoVisible.asStateFlow()
 
+    private val ultimaCargaEquipoPorNegocio = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val equipoEnVuelo = Collections.synchronizedSet(mutableSetOf<String>())
+
     init {
         viewModelScope.launch {
             negocioActualId.collect { negId ->
-                com.flabs.cobrate.features.planes.PlanStore.refrescar(negId)
+                com.flabs.cobrate.features.planes.PlanStore.refrescar(negId, forzar = false)
                 if (negId != null) {
-                    cargarEquipoDelNegocio()
-                    cargarEquipoVisible()
+                    cargarEquipoDelNegocio(forzar = false)
                     cargarCodigosActivos()
                 }
             }
@@ -259,9 +261,16 @@ class BusinessViewModel : ViewModel() {
      * Carga las relaciones completas de todo el negocio (Dueño/Admin) o el equipo visible (Trabajador)
      * y refresca los nombres de las cuentas en tiempo real desde Supabase.
      */
-    fun cargarEquipoDelNegocio() {
+    fun cargarEquipoDelNegocio(forzar: Boolean = false) {
         val negocioId = negocioActualId.value ?: return
         val cuentaId = CuentaStore.sesionActual.value?.id ?: return
+        val ahora = System.currentTimeMillis()
+        val ultima = ultimaCargaEquipoPorNegocio[negocioId] ?: 0L
+        if (!forzar && (ahora - ultima) < 120_000L) {
+            com.flabs.cobrate.core.logic.SolicitudMetricas.registrarEvitadaPorCache("rest/equipo_negocio")
+            return
+        }
+        if (!equipoEnVuelo.add(negocioId)) return
 
         val negocio = NegocioStore.negocios.value.find { it.id == negocioId }
         val relaciones = RelacionCuentaNegocioStore.relaciones.value
@@ -272,22 +281,30 @@ class BusinessViewModel : ViewModel() {
         }
 
         viewModelScope.launch {
-            if (esDueno || esAdminActivo) {
-                conReintentoPorReloj {
-                    relacionRepo.relacionesDelNegocio(negocioId)
-                }.onSuccess { resultado ->
-                    RelacionCuentaNegocioStore.sincronizarNegocio(negocioId, resultado)
-                    val uids = (resultado.map { it.cuentaId } + listOfNotNull(negocio?.dueñoCuentaId)).distinct()
-                    if (uids.isNotEmpty()) {
-                        cuentaRepo.obtenerVariosPorId(uids).onSuccess { listaCuentas ->
-                            listaCuentas.forEach { CuentaStore.upsert(it) }
+            try {
+                if (esDueno || esAdminActivo) {
+                    conReintentoPorReloj {
+                        relacionRepo.relacionesDelNegocio(negocioId)
+                    }.onSuccess { resultado ->
+                        ultimaCargaEquipoPorNegocio[negocioId] = System.currentTimeMillis()
+                        RelacionCuentaNegocioStore.sincronizarNegocio(negocioId, resultado)
+                        val cacheadas = CuentaStore.cuentas.value.map { it.id }.toSet()
+                        val uids = (resultado.map { it.cuentaId } + listOfNotNull(negocio?.dueñoCuentaId))
+                            .distinct()
+                            .filter { it !in cacheadas }
+                        if (uids.isNotEmpty()) {
+                            cuentaRepo.obtenerVariosPorId(uids).onSuccess { listaCuentas ->
+                                listaCuentas.forEach { CuentaStore.upsert(it) }
+                            }
                         }
+                    }.onFailure { err ->
+                        LogSeguro.w("TokeEquipo", "Error al cargar relaciones del negocio", err)
                     }
-                }.onFailure { err ->
-                    LogSeguro.w("TokeEquipo", "Error al cargar relaciones del negocio", err)
+                } else {
+                    cargarEquipoVisible(forzar = forzar)
                 }
-            } else {
-                cargarEquipoVisible()
+            } finally {
+                equipoEnVuelo.remove(negocioId)
             }
         }
     }
@@ -296,15 +313,25 @@ class BusinessViewModel : ViewModel() {
      * Carga el equipo del negocio llamando a la RPC equipo_de_negocio (para Trabajador)
      * y refresca los nombres de cuentas en CuentaStore.
      */
-    fun cargarEquipoVisible() {
+    fun cargarEquipoVisible(forzar: Boolean = false) {
         val negocioId = negocioActualId.value ?: return
+        val ahora = System.currentTimeMillis()
+        val ultima = ultimaCargaEquipoPorNegocio[negocioId] ?: 0L
+        if (!forzar && _equipoVisible.value.isNotEmpty() && (ahora - ultima) < 120_000L) {
+            com.flabs.cobrate.core.logic.SolicitudMetricas.registrarEvitadaPorCache("rpc/equipo_de_negocio")
+            return
+        }
         val negocio = NegocioStore.negocios.value.find { it.id == negocioId }
         viewModelScope.launch {
             conReintentoPorReloj {
                 relacionRepo.equipoDeNegocio(negocioId)
             }.onSuccess { miembros ->
+                ultimaCargaEquipoPorNegocio[negocioId] = System.currentTimeMillis()
                 _equipoVisible.value = miembros
-                val uids = (miembros.map { it.cuentaId } + listOfNotNull(negocio?.dueñoCuentaId)).distinct()
+                val cacheadas = CuentaStore.cuentas.value.map { it.id }.toSet()
+                val uids = (miembros.map { it.cuentaId } + listOfNotNull(negocio?.dueñoCuentaId))
+                    .distinct()
+                    .filter { it !in cacheadas }
                 if (uids.isNotEmpty()) {
                     cuentaRepo.obtenerVariosPorId(uids).onSuccess { listaCuentas ->
                         listaCuentas.forEach { CuentaStore.upsert(it) }
@@ -572,10 +599,22 @@ class BusinessViewModel : ViewModel() {
         return Result.success(Unit)
     }
 
-    /** Refresco coordinado de la pestaña Mis Cobros. */
-    suspend fun refrescarMisCobros(): Result<Unit> {
+    /** Refresco coordinado de la pestaña Mis Cobros (incremental si ya hay caché reciente). */
+    suspend fun refrescarMisCobros(forzar: Boolean = false): Result<Unit> {
         val negocioId = negocioActualId.value ?: return Result.success(Unit)
+        if (!forzar && InMemoryOperationStore.fueSincronizadoRecientemente(negocioId, 60_000L)) {
+            com.flabs.cobrate.core.logic.SolicitudMetricas.registrarEvitadaPorCache("operaciones/historial")
+            return Result.success(Unit)
+        }
+        val marca = if (!forzar) InMemoryOperationStore.ultimaMarcaOperacion(negocioId) else null
         val operacionRepo = OperacionRepository()
+        if (marca != null) {
+            val delta = operacionRepo.obtenerDesde(negocioId, (marca - 60_000L).coerceAtLeast(0L))
+            if (delta.isSuccess) {
+                delta.getOrThrow().forEach { InMemoryOperationStore.aplicarCambioRemotoRealtime(it) }
+                return Result.success(Unit)
+            }
+        }
         val resOps = operacionRepo.obtenerDeVariosNegocios(listOf(negocioId))
         if (resOps.isSuccess) {
             val ops = resOps.getOrThrow()

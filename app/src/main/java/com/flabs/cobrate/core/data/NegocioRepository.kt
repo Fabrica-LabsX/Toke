@@ -50,14 +50,16 @@ internal class NegocioRepository {
     }
 
     suspend fun obtenerPorId(id: String): Result<Negocio?> = runCatching {
-        val dto = postgrest.from("negocios")
-            .select {
-                filter {
-                    eq("id", id)
+        SupabaseProveedorSesionOperacion.ejecutarConSesion("negocios/obtenerPorId") {
+            val dto = postgrest.from("negocios")
+                .select {
+                    filter {
+                        eq("id", id)
+                    }
                 }
-            }
-            .decodeSingleOrNull<NegocioDto>()
-        dto?.toDomain()
+                .decodeSingleOrNull<NegocioDto>()
+            dto?.toDomain()
+        }
     }
 
     /**
@@ -65,14 +67,16 @@ internal class NegocioRepository {
      */
     suspend fun obtenerVariosPorId(ids: List<String>): Result<List<Negocio>> = runCatching {
         if (ids.isEmpty()) return@runCatching emptyList()
-        postgrest.from("negocios")
-            .select {
-                filter {
-                    isIn("id", ids)
+        SupabaseProveedorSesionOperacion.ejecutarConSesion("negocios/obtenerVariosPorId") {
+            postgrest.from("negocios")
+                .select {
+                    filter {
+                        isIn("id", ids)
+                    }
                 }
-            }
-            .decodeList<NegocioDto>()
-            .map { it.toDomain() }
+                .decodeList<NegocioDto>()
+                .map { it.toDomain() }
+        }
     }
 
     /**
@@ -123,43 +127,43 @@ internal class NegocioRepository {
     }
 
     suspend fun obtenerNegociosDeCuenta(cuentaId: String): Result<List<Negocio>> = runCatching {
-        // Negocios donde es dueño O donde existe una relación activa.
-        // En Supabase, esto se puede hacer con un select con join o via RPC si es complejo.
-        // Para CAPA 7d-1, implementamos la lógica simple de consulta:
-        // 1. Negocios donde dueno_cuenta_id = cuentaId.
-        val negociosPropios = postgrest.from("negocios")
-            .select {
-                filter {
-                    eq("dueno_cuenta_id", cuentaId)
-                }
-            }
-            .decodeList<NegocioDto>()
-
-        // 2. Negocios donde existe una relación visible en relacion_cuenta_negocio.
-        val relacionesActivas = postgrest.from("relacion_cuenta_negocio")
-            .select {
-                filter {
-                    eq("cuenta_id", cuentaId)
-                    isIn("estado", listOf("ACTIVA", "PAUSADA", "SOLICITADA", "RECHAZADA"))
-                }
-            }
-            .decodeList<NegocioRelacionDto>()
-
-        val idsOtrosNegocios = relacionesActivas.map { it.negocioId }.filter { id ->
-            negociosPropios.none { it.id == id }
-        }
-
-        val otrosNegocios = if (idsOtrosNegocios.isNotEmpty()) {
-            postgrest.from("negocios")
+        SupabaseProveedorSesionOperacion.ejecutarConSesion("negocios/obtenerNegociosDeCuenta") {
+            // Negocios donde es dueño O donde existe una relación activa.
+            // 1. Negocios donde dueno_cuenta_id = cuentaId.
+            val negociosPropios = postgrest.from("negocios")
                 .select {
                     filter {
-                        isIn("id", idsOtrosNegocios)
+                        eq("dueno_cuenta_id", cuentaId)
                     }
                 }
                 .decodeList<NegocioDto>()
-        } else emptyList()
 
-        (negociosPropios + otrosNegocios).map { it.toDomain() }
+            // 2. Negocios donde existe una relación visible en relacion_cuenta_negocio.
+            val relacionesActivas = postgrest.from("relacion_cuenta_negocio")
+                .select {
+                    filter {
+                        eq("cuenta_id", cuentaId)
+                        isIn("estado", listOf("ACTIVA", "PAUSADA", "SOLICITADA", "RECHAZADA"))
+                    }
+                }
+                .decodeList<NegocioRelacionDto>()
+
+            val idsOtrosNegocios = relacionesActivas.map { it.negocioId }.filter { id ->
+                negociosPropios.none { it.id == id }
+            }
+
+            val otrosNegocios = if (idsOtrosNegocios.isNotEmpty()) {
+                postgrest.from("negocios")
+                    .select {
+                        filter {
+                            isIn("id", idsOtrosNegocios)
+                        }
+                    }
+                    .decodeList<NegocioDto>()
+            } else emptyList()
+
+            (negociosPropios + otrosNegocios).map { it.toDomain() }
+        }
     }
 
     @Serializable

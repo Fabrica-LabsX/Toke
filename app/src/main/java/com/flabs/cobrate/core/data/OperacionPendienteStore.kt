@@ -166,6 +166,9 @@ object OperacionPendienteStore {
         estadoSincronizacion: EstadoSincronizacion = EstadoSincronizacion.ESPERANDO_RED
     ) {
         val activeUid = CuentaStore.sesionActual.value?.id
+        if (activeUid != null && ownerId == activeUid && currentSessionUid == null) {
+            currentSessionUid = activeUid
+        }
         if (ownerId == null || ownerId != activeUid || activeUid != currentSessionUid) {
             LogSeguro.w(TAG, "Rechazando agregar a la cola offline: ownerId $ownerId no coincide con la sesión activa $activeUid")
             return

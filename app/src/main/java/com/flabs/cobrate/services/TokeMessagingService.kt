@@ -58,7 +58,13 @@ class TokeMessagingService : FirebaseMessagingService() {
         val sesion = CuentaStore.sesionActual.value
         if (sesion != null) {
             serviceScope.launch {
-                RegistroDispositivos.registrar(FirebaseProveedorDeToken(), dispositivoRepo)
+                RegistroDispositivos.init(applicationContext)
+                RegistroDispositivos.registrar(
+                    FirebaseProveedorDeToken(),
+                    dispositivoRepo,
+                    uid = CuentaStore.sesionActual.value?.id,
+                    forzar = true,
+                )
             }
         }
     }
@@ -108,18 +114,8 @@ class TokeMessagingService : FirebaseMessagingService() {
                     return
                 }
 
-                // Publicar aviso genérico inmediato sin esperar red (se actualiza con el mismo ID en CobroPushWorker).
-                val uid = CuentaStore.sesionActual.value?.id
+                // No anunciar ni publicar notificación antes de que CobroPushWorker confirme el procesamiento.
                 val negocioId = data["negocio_id"]
-                val esDuenoConocido = uid != null && negocioId != null &&
-                    NegocioStore.negocios.value.find { it.id == negocioId }?.dueñoCuentaId == uid
-
-                if (!esDuenoConocido &&
-                    PermisoPublicarNotificaciones.estaConcedido(applicationContext) &&
-                    AndroidNotifier.diagnosticarCanalCobros(applicationContext) == AndroidNotifier.EstadoCanalCobros.HABILITADO
-                ) {
-                    AndroidNotifier.mostrarCobroGenerico(applicationContext, operacionId)
-                }
 
                 encolarWorker(
                     nombreUnico = "cobro_$operacionId",

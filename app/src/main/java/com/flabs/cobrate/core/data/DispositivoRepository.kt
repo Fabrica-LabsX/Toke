@@ -14,11 +14,11 @@ import kotlinx.serialization.json.put
 /**
  * Repositorio para registrar y quitar tokens de dispositivos en Supabase (CAPA 52 + CAPA 73 P10).
  */
-class DispositivoRepository {
+open class DispositivoRepository {
 
     private val postgrest by lazy { SupabaseClientProvider.supabase.postgrest }
 
-    suspend fun registrar(
+    open suspend fun registrar(
         token: String,
         modelo: String? = Build.MODEL
     ): Result<ResultadoRpc> = runCatching {
@@ -47,7 +47,7 @@ class DispositivoRepository {
         respuesta
     }
 
-    suspend fun quitar(token: String): Result<ResultadoRpc> = runCatching {
+    open suspend fun quitar(token: String): Result<ResultadoRpc> = runCatching {
         LogSeguro.d(TAG, "Quitando token de dispositivo: ${token.take(6)}...")
         val respuesta = postgrest.rpc(
             function = "quitar_dispositivo",

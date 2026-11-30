@@ -5,6 +5,7 @@ package com.flabs.cobrate.core.data
 
 import com.flabs.cobrate.core.data.dto.SafeTipoMetodoCobroSerializer
 import com.flabs.cobrate.core.logic.LogSeguro
+import com.flabs.cobrate.core.logic.SolicitudMetricas
 import com.flabs.cobrate.core.model.CambioDeEstado
 import com.flabs.cobrate.core.model.EstadoOperacion
 import com.flabs.cobrate.core.model.Operacion
@@ -13,9 +14,12 @@ import com.flabs.cobrate.core.model.TipoMetodoCobro
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.rpc
 import io.github.jan.supabase.postgrest.query.Order
 import io.ktor.client.plugins.ResponseException
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -108,6 +112,38 @@ internal object SupabaseProveedorSesionOperacion : ProveedorSesionOperacion {
             "endpoint=/rest/v1/operaciones hasSession=true hasToken=true expiracionEnSeg=$restanteFinalSeg resultado=sesion_valida"
         )
         token
+    }
+
+    /**
+     * Garantiza sesión vigente antes de ejecutar una petición Postgrest y reintenta una vez
+     * forzando refresco de JWT si el servidor responde HTTP 401.
+     */
+    suspend fun <T> ejecutarConSesion(etiqueta: String, block: suspend () -> T): T {
+        asegurarTokenVigente(forzarRefresco = false).getOrElse { err ->
+            throw (err as? SesionSupabaseNoDisponibleException
+                ?: SesionSupabaseNoDisponibleException(message = "Sesión Supabase no disponible ($etiqueta)"))
+        }
+        return try {
+            block()
+        } catch (e: Throwable) {
+            val status = when (e) {
+                is RestException -> e.statusCode
+                is ResponseException -> e.response.status.value
+                else -> null
+            }
+            if (status == 401) {
+                LogSeguro.w(TAG, "endpoint=$etiqueta http=401 accion=reintento_con_refresco")
+                asegurarTokenVigente(forzarRefresco = true).getOrElse {
+                    throw SesionSupabaseNoDisponibleException(
+                        codigoHttp = 401,
+                        message = "Sesión rechazada con HTTP 401 en $etiqueta y no pudo renovarse"
+                    )
+                }
+                block()
+            } else {
+                throw e
+            }
+        }
     }
 }
 
@@ -241,6 +277,24 @@ internal open class OperacionRepository(
 
     companion object {
         private const val TAG = "OperacionRepository"
+        internal const val LIMITE_HISTORIAL_DEFECTO = 150L
+        private val COLUMNAS_OPERACION = Columns.list(
+            "id",
+            "negocio_id",
+            "trabajador_asignado_id",
+            "metodo_pago",
+            "metodo_cobro_id",
+            "monto",
+            "estado",
+            "origen_tipo",
+            "origen_evento_id",
+            "fecha_hora",
+            "fecha_creacion",
+            "notif_snapshot_titulo",
+            "notif_snapshot_texto",
+            "notif_snapshot_app"
+        )
+        private val COLUMNAS_CAMBIO_ESTADO = Columns.list("operacion_id", "estado", "timestamp")
     }
 
     /**
@@ -265,45 +319,73 @@ internal open class OperacionRepository(
         }.getOrDefault(emptyMap())
     }
 
+    private suspend fun <T> ejecutarConSesion(etiqueta: String, block: suspend () -> T): T {
+        proveedorSesion.asegurarTokenVigente(forzarRefresco = false).getOrElse { err ->
+            throw (err as? SesionSupabaseNoDisponibleException
+                ?: SesionSupabaseNoDisponibleException(message = "Sesión Supabase no disponible ($etiqueta)"))
+        }
+        return try {
+            SolicitudMetricas.medirHttp(etiqueta, etiqueta, esReintento = false) { block() }
+        } catch (e: Throwable) {
+            if (extraerCodigoHttp(e) == 401) {
+                LogSeguro.w(TAG, "endpoint=$etiqueta http=401 accion=reintento_con_refresco")
+                proveedorSesion.asegurarTokenVigente(forzarRefresco = true).getOrElse {
+                    throw SesionSupabaseNoDisponibleException(
+                        codigoHttp = 401,
+                        message = "Sesión rechazada con HTTP 401 en $etiqueta y no pudo renovarse"
+                    )
+                }
+                SolicitudMetricas.medirHttp(etiqueta, "$etiqueta:retry401", esReintento = true) { block() }
+            } else {
+                throw e
+            }
+        }
+    }
+
     /**
      * Obtiene una operación por ID y reconstruye su historial completo.
      */
     override suspend fun obtenerPorId(id: String): Result<Operacion?> = runCatching {
-        val operacionDto = postgrest.from("operaciones")
-            .select {
-                filter { eq("id", id) }
-            }
-            .decodeSingleOrNull<OperacionDto>() ?: return@runCatching null
-
-        val historialDtos = runCatching {
-            postgrest.from("cambios_de_estado")
-                .select {
-                    filter { eq("operacion_id", id) }
-                    order("timestamp", Order.ASCENDING)
+        ejecutarConSesion("operaciones/obtenerPorId") {
+            val operacionDto = postgrest.from("operaciones")
+                .select(COLUMNAS_OPERACION) {
+                    filter { eq("id", id) }
                 }
-                .decodeList<CambioDeEstadoDto>()
-        }.getOrDefault(emptyList())
+                .decodeSingleOrNull<OperacionDto>() ?: return@ejecutarConSesion null
 
-        operacionDto.toDomain(historialDtos)
+            val historialDtos = runCatching {
+                postgrest.from("cambios_de_estado")
+                    .select(COLUMNAS_CAMBIO_ESTADO) {
+                        filter { eq("operacion_id", id) }
+                        order("timestamp", Order.ASCENDING)
+                    }
+                    .decodeList<CambioDeEstadoDto>()
+            }.getOrDefault(emptyList())
+
+            operacionDto.toDomain(historialDtos)
+        }
     }
 
     /**
-     * Obtiene todas las operaciones de un negocio con ordenamiento determinista (fecha_hora DESC, id DESC).
+     * Obtiene las operaciones recientes de un negocio con ordenamiento determinista (fecha_hora DESC, id DESC).
      */
     override suspend fun obtenerDelNegocio(negocioId: String): Result<List<Operacion>> = runCatching {
-        val operacionesDtos = postgrest.from("operaciones")
-            .select {
-                filter { eq("negocio_id", negocioId) }
-                order("fecha_hora", Order.DESCENDING)
-                order("id", Order.DESCENDING)
+        ejecutarConSesion("operaciones/obtenerDelNegocio") {
+            val operacionesDtos = postgrest.from("operaciones")
+                .select(COLUMNAS_OPERACION) {
+                    filter { eq("negocio_id", negocioId) }
+                    order("fecha_hora", Order.DESCENDING)
+                    order("id", Order.DESCENDING)
+                    limit(LIMITE_HISTORIAL_DEFECTO)
+                }
+                .decodeList<OperacionDto>()
+
+            if (operacionesDtos.isEmpty()) return@ejecutarConSesion emptyList()
+
+            val historialesPorOperacion = cargarHistorialesSeguro(operacionesDtos.map { it.id })
+            operacionesDtos.map { dto ->
+                dto.toDomain(historialesPorOperacion[dto.id] ?: emptyList())
             }
-            .decodeList<OperacionDto>()
-
-        if (operacionesDtos.isEmpty()) return@runCatching emptyList()
-
-        val historialesPorOperacion = cargarHistorialesSeguro(operacionesDtos.map { it.id })
-        operacionesDtos.map { dto ->
-            dto.toDomain(historialesPorOperacion[dto.id] ?: emptyList())
         }
     }
 
@@ -311,45 +393,51 @@ internal open class OperacionRepository(
      * Refetch delta de operaciones recientes de un negocio desde [desdeFechaHora].
      */
     override suspend fun obtenerDesde(negocioId: String, desdeFechaHora: Long): Result<List<Operacion>> = runCatching {
-        val operacionesDtos = postgrest.from("operaciones")
-            .select {
-                filter {
-                    eq("negocio_id", negocioId)
-                    gte("fecha_hora", desdeFechaHora)
+        ejecutarConSesion("operaciones/obtenerDesde") {
+            val operacionesDtos = postgrest.from("operaciones")
+                .select(COLUMNAS_OPERACION) {
+                    filter {
+                        eq("negocio_id", negocioId)
+                        gte("fecha_hora", desdeFechaHora)
+                    }
+                    order("fecha_hora", Order.DESCENDING)
+                    order("id", Order.DESCENDING)
+                    limit(LIMITE_HISTORIAL_DEFECTO)
                 }
-                order("fecha_hora", Order.DESCENDING)
-                order("id", Order.DESCENDING)
+                .decodeList<OperacionDto>()
+
+            if (operacionesDtos.isEmpty()) return@ejecutarConSesion emptyList()
+
+            val historialesPorOperacion = cargarHistorialesSeguro(operacionesDtos.map { it.id })
+            operacionesDtos.map { dto ->
+                dto.toDomain(historialesPorOperacion[dto.id] ?: emptyList())
             }
-            .decodeList<OperacionDto>()
-
-        if (operacionesDtos.isEmpty()) return@runCatching emptyList()
-
-        val historialesPorOperacion = cargarHistorialesSeguro(operacionesDtos.map { it.id })
-        operacionesDtos.map { dto ->
-            dto.toDomain(historialesPorOperacion[dto.id] ?: emptyList())
         }
     }
 
     /**
-     * Obtiene todas las operaciones de varios negocios con sus respectivos historiales
+     * Obtiene las operaciones recientes de varios negocios con sus respectivos historiales
      * en un número mínimo de peticiones.
      */
     override suspend fun obtenerDeVariosNegocios(negocioIds: List<String>): Result<List<Operacion>> = runCatching {
         if (negocioIds.isEmpty()) return@runCatching emptyList()
 
-        val operacionesDtos = postgrest.from("operaciones")
-            .select {
-                filter { isIn("negocio_id", negocioIds) }
-                order("fecha_hora", Order.DESCENDING)
-                order("id", Order.DESCENDING)
+        ejecutarConSesion("operaciones/obtenerDeVariosNegocios") {
+            val operacionesDtos = postgrest.from("operaciones")
+                .select(COLUMNAS_OPERACION) {
+                    filter { isIn("negocio_id", negocioIds) }
+                    order("fecha_hora", Order.DESCENDING)
+                    order("id", Order.DESCENDING)
+                    limit(LIMITE_HISTORIAL_DEFECTO)
+                }
+                .decodeList<OperacionDto>()
+
+            if (operacionesDtos.isEmpty()) return@ejecutarConSesion emptyList()
+
+            val historialesPorOperacion = cargarHistorialesSeguro(operacionesDtos.map { it.id })
+            operacionesDtos.map { dto ->
+                dto.toDomain(historialesPorOperacion[dto.id] ?: emptyList())
             }
-            .decodeList<OperacionDto>()
-
-        if (operacionesDtos.isEmpty()) return@runCatching emptyList()
-
-        val historialesPorOperacion = cargarHistorialesSeguro(operacionesDtos.map { it.id })
-        operacionesDtos.map { dto ->
-            dto.toDomain(historialesPorOperacion[dto.id] ?: emptyList())
         }
     }
 
@@ -358,20 +446,24 @@ internal open class OperacionRepository(
      * SIN_ASIGNAR al trabajador actual de forma atómica.
      */
     override suspend fun reclamar(operacionId: String): Result<ResultadoReclamo> = runCatching {
-        postgrest.rpc(
-            function = "reclamar_operacion",
-            parameters = mapOf("operacion_id" to operacionId)
-        ).decodeSingle<ResultadoReclamo>()
+        ejecutarConSesion("rpc/reclamar_operacion") {
+            postgrest.rpc(
+                function = "reclamar_operacion",
+                parameters = mapOf("operacion_id" to operacionId)
+            ).decodeSingle<ResultadoReclamo>()
+        }
     }
 
     /**
      * Invoca la función RPC 'confirmar_pago' para mover la operación a CONFIRMADA.
      */
     override suspend fun confirmarPago(operacionId: String): Result<ResultadoConfirmarPago> = runCatching {
-        postgrest.rpc(
-            function = "confirmar_pago",
-            parameters = mapOf("operacion_id" to operacionId)
-        ).decodeSingle<ResultadoConfirmarPago>()
+        ejecutarConSesion("rpc/confirmar_pago") {
+            postgrest.rpc(
+                function = "confirmar_pago",
+                parameters = mapOf("operacion_id" to operacionId)
+            ).decodeSingle<ResultadoConfirmarPago>()
+        }
     }
 
     // ---- DTOs de Infraestructura (espejo de las tablas de Supabase) ----
@@ -387,6 +479,8 @@ internal open class OperacionRepository(
         @SerialName("monto") val monto: Double,
         @Serializable(with = SafeEstadoOperacionSerializer::class)
         @SerialName("estado") val estado: EstadoOperacion,
+        @OptIn(ExperimentalSerializationApi::class)
+        @EncodeDefault(EncodeDefault.Mode.ALWAYS)
         @SerialName("origen_tipo") val origenTipo: String = "DETECTADA",
         @SerialName("origen_evento_id") val origenEventoId: String? = null,
         @SerialName("fecha_hora") val fechaHora: Long,
@@ -421,7 +515,7 @@ internal data class ResultadoConfirmarPago(
 
 // ---- Funciones de Mapeo (Domain <-> DTO) ----
 
-private fun Operacion.toDto(fechaCreacion: Long? = null) = OperacionRepository.OperacionDto(
+internal fun Operacion.toDto(fechaCreacion: Long? = null) = OperacionRepository.OperacionDto(
     id = id,
     negocioId = negocioId,
     trabajadorAsignadoId = trabajadorAsignadoId,

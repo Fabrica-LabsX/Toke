@@ -205,8 +205,12 @@ object OperationNotifier {
                 asignacionHabilitada = asignacionHabilitada
             )
 
-            AndroidNotifier.mostrarCobro(context, contenido.titulo, contenido.texto, operacion.id)
-            LogSeguro.d(TAG, "Notificación publicada en Android ($opTag, estado=${operacion.estado})")
+            runCatching {
+                AndroidNotifier.mostrarCobro(context, contenido.titulo, contenido.texto, operacion.id)
+                LogSeguro.d(TAG, "Notificación publicada en Android ($opTag, estado=${operacion.estado})")
+            }.onFailure { err ->
+                LogSeguro.w(TAG, "Error publicando notificación Android ($opTag); la operación permanece guardada", err)
+            }
         }
 
         RegistroAvisos.marcarCompletado(operacion.id)
@@ -215,12 +219,17 @@ object OperationNotifier {
         val planVoz = prepararPlanVoz(configGuardada, planNegocio, operacion, accion)
         if (planVoz != null) {
             if (planVoz.vibrar) {
-                vibrar(context)
+                runCatching { vibrar(context) }
+                    .onFailure { LogSeguro.w(TAG, "Error al vibrar ($opTag)", it) }
             }
             if (planVoz.frase != null) {
-                obtenerSpeaker(context).hablar(planVoz.frase, planVoz.velocidad)
-                if (accion == AccionAvisoCobro.SOLO_VOZ_DUENO) {
-                    LogSeguro.d(TAG, "Voz local de dueño reproducida sin notificación ($opTag)")
+                runCatching {
+                    obtenerSpeaker(context).hablar(planVoz.frase, planVoz.velocidad)
+                    if (accion == AccionAvisoCobro.SOLO_VOZ_DUENO) {
+                        LogSeguro.d(TAG, "Voz local de dueño reproducida sin notificación ($opTag)")
+                    }
+                }.onFailure { err ->
+                    LogSeguro.w(TAG, "Error al reproducir voz ($opTag); la operación permanece guardada", err)
                 }
             }
         }

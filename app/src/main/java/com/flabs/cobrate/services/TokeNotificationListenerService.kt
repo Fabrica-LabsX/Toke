@@ -359,14 +359,18 @@ class TokeNotificationListenerService : NotificationListenerService() {
 
             InMemoryOperationStore.agregar(operacionFinal)
                 .onSuccess {
-                    ConfiguracionDeVozStore.asegurarCargado(this@TokeNotificationListenerService)
-                    com.flabs.cobrate.core.logic.RegistroAvisos.asegurarCargado(this@TokeNotificationListenerService)
-                    OperationNotifier.notificar(
-                        context = this@TokeNotificationListenerService,
-                        operacion = operacionFinal,
-                        esEventoEnVivo = true,
-                        detectadoEnEsteDispositivo = true,
-                    )
+                    runCatching {
+                        ConfiguracionDeVozStore.asegurarCargado(this@TokeNotificationListenerService)
+                        com.flabs.cobrate.core.logic.RegistroAvisos.asegurarCargado(this@TokeNotificationListenerService)
+                        OperationNotifier.notificar(
+                            context = this@TokeNotificationListenerService,
+                            operacion = operacionFinal,
+                            esEventoEnVivo = true,
+                            detectadoEnEsteDispositivo = true,
+                        )
+                    }.onFailure { err ->
+                        LogSeguro.w(TAG, "Error no fatal al anunciar operación ${operacionFinal.id.take(8)}; operación ya persistida", err)
+                    }
                 }
                 .onFailure { LogSeguro.e(TAG, "Error creando operación detectada", it) }
         }

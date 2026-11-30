@@ -45,6 +45,21 @@ object InMemoryOperationStore {
     private val generacionesPorNegocio = ConcurrentHashMap<String, AtomicLong>()
     private val mutexReconciliacionPorNegocio = ConcurrentHashMap<String, Mutex>()
     private val epochSesion = AtomicLong(0L)
+    private val ultimaSincronizacionMsPorNegocio = ConcurrentHashMap<String, Long>()
+    private val ultimaMarcaPorNegocio = ConcurrentHashMap<String, Long>()
+
+    fun fueSincronizadoRecientemente(negocioId: String, ventanaMs: Long = 60_000L): Boolean {
+        val ts = ultimaSincronizacionMsPorNegocio[negocioId] ?: return false
+        return (System.currentTimeMillis() - ts) < ventanaMs
+    }
+
+    fun ultimaMarcaOperacion(negocioId: String): Long? = ultimaMarcaPorNegocio[negocioId]
+
+    private fun registrarMarcaNegocio(negocioId: String, operaciones: List<Operacion>) {
+        ultimaSincronizacionMsPorNegocio[negocioId] = System.currentTimeMillis()
+        val maxFecha = operaciones.maxOfOrNull { it.fechaHora } ?: return
+        ultimaMarcaPorNegocio.merge(negocioId, maxFecha) { actual, nuevo -> maxOf(actual, nuevo) }
+    }
 
     private val idsEnVuelo = Collections.synchronizedSet(mutableSetOf<String>())
 
@@ -133,7 +148,7 @@ object InMemoryOperationStore {
                 val creada = result.getOrThrow()
                 aplicarCambioRemotoRealtime(creada)
                 // El servidor ya contó este cobro en la cuota de la cuenta: se vuelve a leer el plan.
-                com.flabs.cobrate.features.planes.PlanStore.refrescar(creada.negocioId)
+                com.flabs.cobrate.features.planes.PlanStore.refrescar(creada.negocioId, forzar = true)
                 return Result.success(Unit)
             }
             
@@ -193,6 +208,7 @@ object InMemoryOperationStore {
 
     fun sincronizar(negocioIdSincronizado: String, nuevasOperaciones: List<Operacion>) {
         generacionesPorNegocio.computeIfAbsent(negocioIdSincronizado) { AtomicLong(0L) }.incrementAndGet()
+        registrarMarcaNegocio(negocioIdSincronizado, nuevasOperaciones)
         val operacionLocales = _operaciones.value
         val idsOffline = OperacionPendienteStore.operacionesPendientes.value.map { it.id }.toSet()
 
@@ -336,6 +352,10 @@ object InMemoryOperationStore {
         ventanaSuperposicionMs: Long = 60_000L,
         repositoryOverride: OperacionRepositoryContract? = null
     ) {
+        if (repositoryOverride == null && fueSincronizadoRecientemente(negocioId, 20_000L)) {
+            com.flabs.cobrate.core.logic.SolicitudMetricas.registrarEvitadaPorCache("operaciones/delta")
+            return
+        }
         val repo = repositoryOverride ?: repository
         val sessionUidInicio = CuentaStore.sesionActual.value?.id ?: return
         val ultimaMarca = _operaciones.value
@@ -358,6 +378,7 @@ object InMemoryOperationStore {
         }
 
         val remotas = result.getOrNull() ?: return
+        registrarMarcaNegocio(negocioId, remotas)
         val esDueno = esDuenoOAdminEnNegocio(negocioId, sessionUidInicio)
         val asignacionHabilitada = asignacionHabilitadaEnNegocio(negocioId)
         val remotasVisibles = remotas.filter {

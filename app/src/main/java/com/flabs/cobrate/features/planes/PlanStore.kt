@@ -5,14 +5,18 @@ package com.flabs.cobrate.features.planes
 
 
 import com.flabs.cobrate.core.logic.LogSeguro
+import com.flabs.cobrate.core.logic.SolicitudMetricas
 import android.content.Context
 import android.util.Log
 import com.flabs.cobrate.core.data.SupabaseClientProvider
 import io.github.jan.supabase.postgrest.postgrest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Plan del negocio activo, tal como lo dice el servidor. Si no se puede consultar (sin internet o
@@ -22,6 +26,7 @@ import kotlinx.serialization.json.put
 object PlanStore {
     private const val PREFS = "plan_store"
     private const val CLAVE_PLAN_VISTO = "plan_visto"
+    private const val TTL_PLAN_MS = 5 * 60_000L
 
     private val _estado = MutableStateFlow<EstadoPlan?>(null)
     val estado: StateFlow<EstadoPlan?> = _estado
@@ -32,6 +37,8 @@ object PlanStore {
 
     private var contexto: Context? = null
     private var negocioActualPlanId: String? = null
+    private val ultimaConsultaPorNegocio = ConcurrentHashMap<String, Long>()
+    private val refreshMutex = Mutex()
 
     fun init(context: Context) {
         contexto = context.applicationContext
@@ -44,34 +51,45 @@ object PlanStore {
     fun estadoPara(negocioId: String): EstadoPlan? =
         if (negocioActualPlanId == negocioId) _estado.value else null
 
-    suspend fun refrescar(negocioId: String?) {
+    suspend fun refrescar(negocioId: String?, forzar: Boolean = false) {
         if (negocioId == null) {
             negocioActualPlanId = null
             _estado.value = null
             return
         }
-        if (negocioId != negocioActualPlanId) {
-            // Al cambiar de negocio se descarta el plan previo (p. ej. si el nuevo es solo colaborador y estado_plan falla).
-            negocioActualPlanId = negocioId
-            _estado.value = null
-        }
-        runCatching {
-            SupabaseClientProvider.supabase.postgrest.rpc(
-                function = "estado_plan",
-                parameters = buildJsonObject { put("p_negocio_id", negocioId) },
-            ).decodeAs<EstadoPlanDto>()
-        }.onSuccess {
-            if (negocioActualPlanId != negocioId) return@onSuccess
-            val nuevo = PlanLogica.aEstado(it)
-            _estado.value = nuevo
-            // La pantalla de "Pro activado" es solo para el plan de tu propia cuenta: un trabajador que abre un
-            // negocio cuyo dueño es Pro no activó nada.
-            val uid = com.flabs.cobrate.core.data.CuentaStore.sesionActual.value?.id
-            val esMiNegocio = uid != null && com.flabs.cobrate.core.data.NegocioStore.negocios.value
-                .find { n -> n.id == negocioId }?.dueñoCuentaId == uid
-            if (esMiNegocio) registrarPlanVisto(uid!!, nuevo.plan)
-        }.onFailure {
-            LogSeguro.w("PlanStore", "No se pudo consultar el plan", it)
+        refreshMutex.withLock {
+            val ahora = System.currentTimeMillis()
+            val ultima = ultimaConsultaPorNegocio[negocioId] ?: 0L
+            if (!forzar && negocioId == negocioActualPlanId && _estado.value != null && (ahora - ultima) < TTL_PLAN_MS) {
+                SolicitudMetricas.registrarEvitadaPorCache("rpc/estado_plan")
+                return
+            }
+            if (negocioId != negocioActualPlanId) {
+                // Al cambiar de negocio se descarta el plan previo (p. ej. si el nuevo es solo colaborador y estado_plan falla).
+                negocioActualPlanId = negocioId
+                _estado.value = null
+            }
+            runCatching {
+                SolicitudMetricas.medirHttp("rpc/estado_plan", "rpc/estado_plan:$negocioId") {
+                    SupabaseClientProvider.supabase.postgrest.rpc(
+                        function = "estado_plan",
+                        parameters = buildJsonObject { put("p_negocio_id", negocioId) },
+                    ).decodeAs<EstadoPlanDto>()
+                }
+            }.onSuccess {
+                if (negocioActualPlanId != negocioId) return@onSuccess
+                ultimaConsultaPorNegocio[negocioId] = System.currentTimeMillis()
+                val nuevo = PlanLogica.aEstado(it)
+                _estado.value = nuevo
+                // La pantalla de "Pro activado" es solo para el plan de tu propia cuenta: un trabajador que abre un
+                // negocio cuyo dueño es Pro no activó nada.
+                val uid = com.flabs.cobrate.core.data.CuentaStore.sesionActual.value?.id
+                val esMiNegocio = uid != null && com.flabs.cobrate.core.data.NegocioStore.negocios.value
+                    .find { n -> n.id == negocioId }?.dueñoCuentaId == uid
+                if (esMiNegocio) registrarPlanVisto(uid!!, nuevo.plan)
+            }.onFailure {
+                LogSeguro.w("PlanStore", "No se pudo consultar el plan", it)
+            }
         }
     }
 
@@ -97,6 +115,7 @@ object PlanStore {
 
     fun limpiar() {
         negocioActualPlanId = null
+        ultimaConsultaPorNegocio.clear()
         _estado.value = null
         _activacionPendiente.value = false
     }

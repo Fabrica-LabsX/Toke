@@ -6,6 +6,7 @@ package com.flabs.cobrate.core.data
 import android.content.Context
 import android.util.Log
 import com.flabs.cobrate.core.logic.LogSeguro
+import com.flabs.cobrate.core.logic.SolicitudMetricas
 import com.flabs.cobrate.core.model.Cuenta
 import com.flabs.cobrate.core.model.EstadoRelacion
 import kotlinx.coroutines.CoroutineScope
@@ -15,6 +16,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -54,6 +57,9 @@ object CuentaStore {
 
     // UID de la cuenta que ya ha completado su sincronización inicial exitosamente.
     private var ultimoUidSincronizado: String? = null
+    @Volatile private var ultimoSyncExitosoMs: Long = 0L
+    private const val MIN_SYNC_INTERVAL_MS = 60_000L
+    private val syncMutex = Mutex()
 
     // Control anticarreras de sincronización
     private var currentSyncGeneration = 0L
@@ -122,6 +128,7 @@ object CuentaStore {
                                 crear(cuenta, "")
                             }
                             _sesionActual.value = cuenta
+                            SolicitudMetricas.establecerSesion(uid)
                             sesionSeguraStore.guardarSesionActiva(uid)
                             LogSeguro.d("TokeSesion", "Sesión Activa confirmada para UID ${uid.take(6)}. Guardado en SesionSeguraStore.")
 
@@ -191,7 +198,16 @@ object CuentaStore {
      * Devuelve Result.success(Unit) solo si todas las peticiones remotas necesarias completaron exitosamente.
      * Si falla, se conserva el estado local previo en caché.
      */
-    suspend fun sincronizarDatos(cuentaId: String): Result<Unit> {
+    suspend fun sincronizarDatos(cuentaId: String, forzar: Boolean = false): Result<Unit> = syncMutex.withLock {
+        val ahoraSync = System.currentTimeMillis()
+        if (!forzar &&
+            ultimoUidSincronizado == cuentaId &&
+            _estadoSincronizacion.value == EstadoSincronizacionRemota.EXITO &&
+            (ahoraSync - ultimoSyncExitosoMs) < MIN_SYNC_INTERVAL_MS
+        ) {
+            SolicitudMetricas.registrarEvitadaPorCache("sync/cuenta_completa")
+            return@withLock Result.success(Unit)
+        }
         val generation = synchronized(this) {
             ++currentSyncGeneration
         }
@@ -199,7 +215,7 @@ object CuentaStore {
 
         LogSeguro.d("CuentaStore", "[SYNC-START] Generación $generation para UID ${cuentaId.take(6)}")
 
-        return try {
+        return@withLock try {
             // 1. Obtener relaciones de la cuenta
             val relacionesResult = relacionRepo.relacionesDe(cuentaId)
             if (relacionesResult.isFailure) {
@@ -255,34 +271,60 @@ object CuentaStore {
                 }
             }
 
-            // Sincronizar cuentas de miembros y dueños para tener nombres siempre frescos
+            // Sincronizar cuentas de miembros y dueños solo si faltan en caché local (o forzar)
+            val idsCuentasExistentes = _cuentas.value.map { it.id }.toSet()
             val idsCuentasRelevantes = (negocios.map { it.dueñoCuentaId } + relaciones.map { it.cuentaId })
-                .filter { it.isNotBlank() }
+                .filter { it.isNotBlank() && (forzar || it !in idsCuentasExistentes) }
                 .distinct()
             if (idsCuentasRelevantes.isNotEmpty()) {
-                cuentaRepo.obtenerVariosPorId(idsCuentasRelevantes).onSuccess { listaCuentas ->
+                SolicitudMetricas.medirHttp("rest/cuentas") {
+                    cuentaRepo.obtenerVariosPorId(idsCuentasRelevantes)
+                }.onSuccess { listaCuentas ->
                     listaCuentas.forEach { upsert(it) }
                 }
+            } else {
+                SolicitudMetricas.registrarEvitadaPorCache("rest/cuentas")
             }
 
-            // 4. Sincronizar operaciones en bloque si existen negocios
+            // 4. Sincronizar operaciones en bloque o incrementalmente si ya hay caché reciente
             val todosNegocioIds = (negocios.map { it.id } + relaciones.map { it.negocioId }).distinct()
             var errorOperaciones: Throwable? = null
             if (todosNegocioIds.isNotEmpty()) {
-                operacionRepo.obtenerDeVariosNegocios(todosNegocioIds).onSuccess { todasLasOps ->
-                    if (cuentaId == _sesionActual.value?.id && generation == currentSyncGeneration) {
-                        todosNegocioIds.forEach { negocioId ->
-                            val opsDelNegocio = todasLasOps.filter { it.negocioId == negocioId }
-                            InMemoryOperationStore.sincronizar(negocioId, opsDelNegocio)
+                val negociosParaDelta = if (!forzar) {
+                    todosNegocioIds.filter { InMemoryOperationStore.ultimaMarcaOperacion(it) != null }
+                } else emptyList()
+                val negociosCompletos = todosNegocioIds - negociosParaDelta.toSet()
+
+                if (negociosCompletos.isNotEmpty()) {
+                    operacionRepo.obtenerDeVariosNegocios(negociosCompletos).onSuccess { todasLasOps ->
+                        if (cuentaId == _sesionActual.value?.id && generation == currentSyncGeneration) {
+                            negociosCompletos.forEach { negocioId ->
+                                val opsDelNegocio = todasLasOps.filter { it.negocioId == negocioId }
+                                InMemoryOperationStore.sincronizar(negocioId, opsDelNegocio)
+                            }
                         }
+                    }.onFailure { err ->
+                        errorOperaciones = err
+                        LogSeguro.w("CuentaStore", "[SYNC-WARN] Fallo menor sincronizando operaciones", err)
                     }
-                }.onFailure { err ->
-                    errorOperaciones = err
-                    LogSeguro.w("CuentaStore", "[SYNC-WARN] Fallo menor sincronizando operaciones", err)
+                }
+                for (negocioId in negociosParaDelta) {
+                    val marca = InMemoryOperationStore.ultimaMarcaOperacion(negocioId) ?: continue
+                    val desde = (marca - 60_000L).coerceAtLeast(0L)
+                    operacionRepo.obtenerDesde(negocioId, desde).onSuccess { deltaOps ->
+                        if (cuentaId == _sesionActual.value?.id && generation == currentSyncGeneration) {
+                            deltaOps.forEach { InMemoryOperationStore.aplicarCambioRemotoRealtime(it) }
+                        }
+                    }.onFailure { err ->
+                        if (errorOperaciones == null) errorOperaciones = err
+                        LogSeguro.w("CuentaStore", "[SYNC-WARN] Fallo menor en delta de operaciones", err)
+                    }
                 }
             }
 
             if (generation == currentSyncGeneration && cuentaId == _sesionActual.value?.id) {
+                ultimoUidSincronizado = cuentaId
+                ultimoSyncExitosoMs = System.currentTimeMillis()
                 _estadoSincronizacion.value = EstadoSincronizacionRemota.EXITO
             }
             val errOps = errorOperaciones

@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 import com.flabs.cobrate.core.logic.LogSeguro
+import com.flabs.cobrate.core.logic.SolicitudMetricas
 import com.flabs.cobrate.features.acceso.AccionSesion
 import com.flabs.cobrate.features.acceso.RespuestaSesion
 import com.flabs.cobrate.features.acceso.SesionUnicaLogica
@@ -23,6 +24,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -58,6 +61,11 @@ object SesionUnicaStore {
     private var prefs: SharedPreferences? = null
     private var canal: RealtimeChannel? = null
     private var uidEscuchado: String? = null
+    private const val TTL_VERIFICACION_MS = 5 * 60_000L
+    private const val COOLDOWN_VERIFICACION_INICIAL_MS = 30_000L
+    private val verificacionMutex = Mutex()
+    @Volatile private var ultimaVerificacionMs: Long = 0L
+    @Volatile private var ultimaVerificacionUid: String? = null
 
     /** Callback ejecutado cuando el otro celular cierra sesión remotamente. */
     var onCerrarSesionRemoto: (() -> Unit)? = null
@@ -80,14 +88,16 @@ object SesionUnicaStore {
     private fun claveReclamada(uid: String) = "reclamada_$uid"
 
     private suspend fun llamar(forzar: Boolean): RespuestaSesion = try {
-        val json = SupabaseClientProvider.supabase.postgrest.rpc(
-            function = "reclamar_sesion",
-            parameters = buildJsonObject {
-                put("p_dispositivo_id", dispositivoId())
-                put("p_dispositivo_nombre", nombreDispositivo())
-                put("p_forzar", forzar)
-            },
-        ).decodeAs<JsonObject>()
+        val json = SolicitudMetricas.medirHttp("rpc/reclamar_sesion", "rpc/reclamar_sesion:$forzar") {
+            SupabaseClientProvider.supabase.postgrest.rpc(
+                function = "reclamar_sesion",
+                parameters = buildJsonObject {
+                    put("p_dispositivo_id", dispositivoId())
+                    put("p_dispositivo_nombre", nombreDispositivo())
+                    put("p_forzar", forzar)
+                },
+            ).decodeAs<JsonObject>()
+        }
         if (json["estado"]?.jsonPrimitive?.contentOrNull == "OCUPADA") {
             RespuestaSesion.Ocupada(
                 json["dispositivo_nombre"]?.jsonPrimitive?.contentOrNull ?: "Otro celular",
@@ -115,11 +125,23 @@ object SesionUnicaStore {
     }
 
     /** Pregunta al servidor si este celular puede usar la cuenta abierta. Llamar al volver a la app. */
-    suspend fun verificar() {
-        val uid = CuentaStore.sesionActual.value?.id ?: return
-        if (_aviso.value != null) return
+    suspend fun verificar(forzar: Boolean = false) = verificacionMutex.withLock {
+        val uid = CuentaStore.sesionActual.value?.id ?: return@withLock
+        if (_aviso.value != null) return@withLock
+        val ahora = System.currentTimeMillis()
+        val canalSuscrito = canal?.status?.value == RealtimeChannel.Status.SUBSCRIBED
+        val yaReclamada = prefs?.getBoolean(claveReclamada(uid), false) == true
+        val transcurrido = ahora - ultimaVerificacionMs
+        if (!forzar && uid == ultimaVerificacionUid && yaReclamada &&
+            ((canalSuscrito && transcurrido < TTL_VERIFICACION_MS) || transcurrido < COOLDOWN_VERIFICACION_INICIAL_MS)
+        ) {
+            SolicitudMetricas.registrarEvitadaPorCache("rpc/reclamar_sesion")
+            return@withLock
+        }
         when (val accion = SesionUnicaLogica.decidir(llamar(forzar = false))) {
             AccionSesion.Continuar -> {
+                ultimaVerificacionUid = uid
+                ultimaVerificacionMs = System.currentTimeMillis()
                 prefs?.edit()?.putBoolean(claveReclamada(uid), true)?.apply()
                 escuchar(uid)
             }

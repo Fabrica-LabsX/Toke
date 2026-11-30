@@ -85,6 +85,9 @@ internal object RealtimeSyncManager {
     private var activeSessionUid: String? = null
     @Volatile
     private var ultimoTokenRealtime: String? = null
+    @Volatile
+    private var ultimaReconciliacionPrimerPlanoMs: Long = 0L
+    private const val MIN_RECONCILIACION_PRIMER_PLANO_MS = 10_000L
     private const val MAX_REINTENTOS_CANAL_RELACION = 5
 
     /**
@@ -160,11 +163,13 @@ internal object RealtimeSyncManager {
                             }
                         } else if (red != redPrevia) {
                             LogSeguro.d(TAG, "Red disponible: autenticando, reconectando Realtime y refetch delta...")
-                            aplicarAuthRealtimeActual(forzar = true)
+                            aplicarAuthRealtimeActual(forzar = false)
                             if (redPrevia != null) {
                                 supabase.realtime.disconnect()
                             }
-                            supabase.realtime.connect()
+                            if (supabase.realtime.status.value != Realtime.Status.CONNECTED) {
+                                supabase.realtime.connect()
+                            }
                             redPrevia = red
                             verificarCanalesYRefetchDelta(context)
                         }
@@ -256,6 +261,13 @@ internal object RealtimeSyncManager {
         val appContext = context.applicationContext
         scope.launch {
             if (!validarSesion()) return@launch
+            val ahora = System.currentTimeMillis()
+            val conectado = SupabaseClientProvider.supabase.realtime.status.value == Realtime.Status.CONNECTED
+            if (conectado && (ahora - ultimaReconciliacionPrimerPlanoMs) < MIN_RECONCILIACION_PRIMER_PLANO_MS) {
+                com.flabs.cobrate.core.logic.SolicitudMetricas.registrarEvitadaPorCache("realtime/reconciliar_primer_plano")
+                return@launch
+            }
+            ultimaReconciliacionPrimerPlanoMs = ahora
             LogSeguro.d(TAG, "Reanudando primer plano: verificando auth, canales Realtime y delta...")
             aplicarAuthRealtimeActual(forzar = false)
             if (NetworkMonitor.disponible.value &&
@@ -302,8 +314,12 @@ internal object RealtimeSyncManager {
     }
 
     private suspend fun aplicarAuthRealtimeActual(forzar: Boolean) {
-        val token = SupabaseClientProvider.supabase.auth.currentSessionOrNull()?.accessToken
-            ?.takeIf { it.isNotBlank() } ?: return
+        val token = SupabaseProveedorSesionOperacion
+            .asegurarTokenVigente(forzarRefresco = forzar)
+            .getOrNull()
+            ?: SupabaseClientProvider.supabase.auth.currentSessionOrNull()?.accessToken
+                ?.takeIf { it.isNotBlank() }
+            ?: return
         if (forzar || token != ultimoTokenRealtime) {
             aplicarAuthRealtime(token)
         }
@@ -376,6 +392,7 @@ internal object RealtimeSyncManager {
 
     /** Procesa cambios en la tabla 'operaciones' (INSERT, UPDATE, DELETE). */
     private suspend fun procesarEventoOperacionRemota(context: Context, action: PostgresAction) {
+        com.flabs.cobrate.core.logic.SolicitudMetricas.registrarEventoRealtime()
         when (action) {
             is PostgresAction.Delete -> {
                 val id = action.oldRecord["id"]?.jsonPrimitive?.contentOrNull ?: return

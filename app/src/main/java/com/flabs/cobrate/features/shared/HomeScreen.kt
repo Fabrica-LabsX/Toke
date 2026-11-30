@@ -247,8 +247,8 @@ private fun HomeScreenContent(
     // La cuota es de la cuenta y se comparte entre todos sus negocios: solo vale lo que dice el servidor.
     // Se vuelve a consultar cada vez que llega o cambia un cobro.
     val cuota = if (esTrabajador) null else com.flabs.cobrate.features.planes.cuotaDeHoy(planEstado, 0)
-    LaunchedEffect(operaciones.size, negocio?.id) {
-        com.flabs.cobrate.features.planes.PlanStore.refrescar(negocio?.id)
+    LaunchedEffect(negocio?.id) {
+        com.flabs.cobrate.features.planes.PlanStore.refrescar(negocio?.id, forzar = false)
     }
     var avisoCuotaVisto by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     if (cuota != null && cuota.nivel == com.flabs.cobrate.features.planes.NivelCuota.AGOTADA && !avisoCuotaVisto) {

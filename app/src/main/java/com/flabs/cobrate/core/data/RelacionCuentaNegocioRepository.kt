@@ -65,25 +65,29 @@ internal class RelacionCuentaNegocioRepository {
     }
 
     suspend fun relacionesDe(cuentaId: String): Result<List<RelacionCuentaNegocio>> = runCatching {
-        postgrest.from("relacion_cuenta_negocio")
-            .select {
-                filter {
-                    eq("cuenta_id", cuentaId)
+        SupabaseProveedorSesionOperacion.ejecutarConSesion("relacion_cuenta_negocio/relacionesDe") {
+            postgrest.from("relacion_cuenta_negocio")
+                .select {
+                    filter {
+                        eq("cuenta_id", cuentaId)
+                    }
                 }
-            }
-            .decodeList<RelacionDto>()
-            .mapNotNull { it.toDomainOrNull() }
+                .decodeList<RelacionDto>()
+                .mapNotNull { it.toDomainOrNull() }
+        }
     }
 
     suspend fun relacionesDelNegocio(negocioId: String): Result<List<RelacionCuentaNegocio>> = runCatching {
-        postgrest.from("relacion_cuenta_negocio")
-            .select {
-                filter {
-                    eq("negocio_id", negocioId)
+        SupabaseProveedorSesionOperacion.ejecutarConSesion("relacion_cuenta_negocio/relacionesDelNegocio") {
+            postgrest.from("relacion_cuenta_negocio")
+                .select {
+                    filter {
+                        eq("negocio_id", negocioId)
+                    }
                 }
-            }
-            .decodeList<RelacionDto>()
-            .mapNotNull { it.toDomainOrNull() }
+                .decodeList<RelacionDto>()
+                .mapNotNull { it.toDomainOrNull() }
+        }
     }
 
     /**
@@ -91,10 +95,12 @@ internal class RelacionCuentaNegocioRepository {
      * CAPA 22.
      */
     suspend fun equipoDeNegocio(negocioId: String): Result<List<MiembroEquipo>> = runCatching {
-        postgrest.rpc(
-            function = "equipo_de_negocio",
-            parameters = buildJsonObject { put("p_negocio_id", negocioId) }
-        ).decodeList<MiembroEquipoDto>().mapNotNull { it.aMiembroOrNull() }
+        SupabaseProveedorSesionOperacion.ejecutarConSesion("rpc/equipo_de_negocio") {
+            postgrest.rpc(
+                function = "equipo_de_negocio",
+                parameters = buildJsonObject { put("p_negocio_id", negocioId) }
+            ).decodeList<MiembroEquipoDto>().mapNotNull { it.aMiembroOrNull() }
+        }
     }
 
     /**

@@ -109,8 +109,9 @@ object ServiciosToke {
         val uid = CuentaStore.sesionActual.value?.id
         if (uid != null && esGeneracionValida(gen)) {
             runCatching {
-                CuentaStore.sincronizarDatos(uid)
-                RegistroDispositivos.registrar(FirebaseProveedorDeToken(), DispositivoRepository())
+                RegistroDispositivos.init(appContext)
+                CuentaStore.sincronizarDatos(uid, forzar = false)
+                RegistroDispositivos.registrar(FirebaseProveedorDeToken(), DispositivoRepository(), uid = uid, forzar = false)
                 LogSeguro.d(TAG, "2. Datos y FCM re-sincronizados para UID ${uid.take(6)}")
             }
         }
