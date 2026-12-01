@@ -109,7 +109,7 @@ class TokeMessagingService : FirebaseMessagingService() {
 
                 RegistroAvisos.asegurarCargadoSync(this)
 
-                if (!RegistroAvisos.intentarIniciar(operacionId)) {
+                if (!RegistroAvisos.intentarIniciar(operacionId, RegistroAvisos.PROPIETARIO_FCM)) {
                     LogSeguro.d(TAG, "Deduplicación aplicada en FCM: $opTag ya completado o en curso")
                     return
                 }
@@ -117,15 +117,20 @@ class TokeMessagingService : FirebaseMessagingService() {
                 // No anunciar ni publicar notificación antes de que CobroPushWorker confirme el procesamiento.
                 val negocioId = data["negocio_id"]
 
-                encolarWorker(
-                    nombreUnico = "cobro_$operacionId",
-                    datos = Data.Builder()
-                        .putString(CobroPushWorker.KEY_TIPO, tipo)
-                        .putString(CobroPushWorker.KEY_OPERACION_ID, operacionId)
-                        .putString(CobroPushWorker.KEY_NEGOCIO_ID, negocioId ?: "")
-                        .build(),
-                )
-                LogSeguro.d(TAG, "Trabajo WorkManager encolado para cobro $opTag")
+                try {
+                    encolarWorker(
+                        nombreUnico = "cobro_$operacionId",
+                        datos = Data.Builder()
+                            .putString(CobroPushWorker.KEY_TIPO, tipo)
+                            .putString(CobroPushWorker.KEY_OPERACION_ID, operacionId)
+                            .putString(CobroPushWorker.KEY_NEGOCIO_ID, negocioId ?: "")
+                            .build(),
+                    )
+                    LogSeguro.d(TAG, "Trabajo WorkManager encolado para cobro $opTag")
+                } catch (e: Throwable) {
+                    RegistroAvisos.liberarEnCurso(operacionId, RegistroAvisos.PROPIETARIO_FCM)
+                    LogSeguro.w(TAG, "Error encolando WorkManager para cobro $opTag; bloqueo enCurso liberado", e)
+                }
             }
 
             "solicitud" -> {

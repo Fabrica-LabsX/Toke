@@ -26,18 +26,32 @@ private val Context.registroAvisosDataStore: DataStore<Preferences> by preferenc
     name = "registro_avisos"
 )
 
+/** Estado de deduplicación de un aviso de operación en [RegistroAvisos]. */
+enum class EstadoRegistroAviso {
+    NO_PROCESADO,
+    EN_CURSO,
+    PUBLICADA,
+    OMITIDA,
+}
+
 /**
  * Registro persistente + en memoria para evitar notificaciones duplicadas entre Realtime y FCM
  * incluso tras cerrar/reabrir la app o cerrar/abrir sesión (CAPA 53 + CAPA 65 P2).
- * Mantiene un conjunto de operaciones en curso y hasta [MAX_CAPACIDAD] IDs completados.
+ * Mantiene un mapa de operaciones en curso (con propietario) y hasta [MAX_CAPACIDAD] IDs
+ * terminales diferenciados entre publicados ([avisados]) y omitidos intencionalmente ([omitidos]).
  */
 object RegistroAvisos {
+    const val PROPIETARIO_FCM = "fcm"
+    const val PROPIETARIO_DEFECTO = "default"
+
     private const val MAX_CAPACIDAD = 200
     private val keyAvisados = stringPreferencesKey("avisados_ids")
+    private val keyOmitidos = stringPreferencesKey("omitidos_ids")
     private val json = Json { ignoreUnknownKeys = true }
 
     private val avisados = Collections.synchronizedList(mutableListOf<String>())
-    private val enCurso = Collections.synchronizedSet(mutableSetOf<String>())
+    private val omitidos = Collections.synchronizedList(mutableListOf<String>())
+    private val enCurso = mutableMapOf<String, String>()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val cargaMutex = Mutex()
@@ -83,6 +97,21 @@ object RegistroAvisos {
                         avisados.addAll(recortados)
                     }
                 }
+                val rawOmitidos = prefs[keyOmitidos]
+                if (!rawOmitidos.isNullOrBlank()) {
+                    val guardadosOmitidos = json.decodeFromString<List<String>>(rawOmitidos)
+                    synchronized(avisados) {
+                        val combinados = (guardadosOmitidos + omitidos).distinct()
+                            .filterNot { avisados.contains(it) }
+                        val recortados = if (combinados.size > MAX_CAPACIDAD) {
+                            combinados.takeLast(MAX_CAPACIDAD)
+                        } else {
+                            combinados
+                        }
+                        omitidos.clear()
+                        omitidos.addAll(recortados)
+                    }
+                }
             }.onFailure {
                 LogSeguro.w("RegistroAvisos", "No se pudo leer caché persistente de avisos", it)
             }
@@ -101,35 +130,87 @@ object RegistroAvisos {
     }
 
     /**
-     * Intenta reservar [id] para procesarlo sin duplicar trabajo concurrente.
-     * Devuelve false si ya está completado o en curso; true si se reservó.
+     * Intenta reservar [id] de forma atómica para [propietario] sin duplicar trabajo concurrente.
+     * Devuelve false si ya está publicado, omitido terminalmente o en curso; true si se reservó.
      */
-    fun intentarIniciar(id: String): Boolean {
+    fun intentarIniciar(id: String, propietario: String = PROPIETARIO_DEFECTO): Boolean {
         synchronized(avisados) {
-            if (avisados.contains(id) || enCurso.contains(id)) {
+            if (avisados.contains(id) || omitidos.contains(id) || enCurso.containsKey(id)) {
                 return false
             }
-            enCurso.add(id)
+            enCurso[id] = propietario
             return true
         }
     }
 
-    /** Marca [id] como completado definitivamente tras publicar el aviso con éxito y persiste en disco. */
-    fun marcarCompletado(id: String) {
-        val snapshotParaPersistir: List<String>? = synchronized(avisados) {
+    /**
+     * Permite a un flujo que ya reservó [id] con [propietario] (ej. FCM -> [CobroPushWorker])
+     * reclamar la ejecución o adquirirla si aún no estaba en curso (ej. tras un reintento o reinicio).
+     * Devuelve false si [id] ya alcanzó un estado terminal o si otra ruta distinta lo tiene en curso.
+     */
+    fun reclamarOIniciar(id: String, propietario: String): Boolean {
+        synchronized(avisados) {
+            if (avisados.contains(id) || omitidos.contains(id)) {
+                return false
+            }
+            val actual = enCurso[id]
+            return when {
+                actual == null -> {
+                    enCurso[id] = propietario
+                    true
+                }
+                actual == propietario -> true
+                else -> false
+            }
+        }
+    }
+
+    /** Marca [id] como publicado exitosamente y persiste en disco. */
+    fun marcarPublicada(id: String) {
+        var snapshotAvisados: List<String>? = null
+        var snapshotOmitidos: List<String>? = null
+        synchronized(avisados) {
             enCurso.remove(id)
+            if (omitidos.remove(id)) {
+                snapshotOmitidos = omitidos.toList()
+            }
             if (!avisados.contains(id)) {
                 if (avisados.size >= MAX_CAPACIDAD) {
                     avisados.removeAt(0)
                 }
                 avisados.add(id)
-                avisados.toList()
-            } else {
-                null
+                snapshotAvisados = avisados.toList()
             }
         }
-        if (snapshotParaPersistir != null) {
-            programarPersistencia(snapshotParaPersistir)
+        if (snapshotAvisados != null || snapshotOmitidos != null) {
+            programarPersistencia(snapshotAvisados, snapshotOmitidos)
+        }
+    }
+
+    /** Alias compatible hacia atrás de [marcarPublicada]. */
+    fun marcarCompletado(id: String) = marcarPublicada(id)
+
+    /**
+     * Marca [id] como omitido intencionalmente (estado terminal distinto de publicado)
+     * para evitar que FCM y Realtime vuelvan a procesarlo indefinidamente.
+     */
+    fun marcarOmitida(id: String) {
+        var snapshotOmitidos: List<String>? = null
+        synchronized(avisados) {
+            enCurso.remove(id)
+            if (avisados.contains(id)) {
+                return
+            }
+            if (!omitidos.contains(id)) {
+                if (omitidos.size >= MAX_CAPACIDAD) {
+                    omitidos.removeAt(0)
+                }
+                omitidos.add(id)
+                snapshotOmitidos = omitidos.toList()
+            }
+        }
+        if (snapshotOmitidos != null) {
+            programarPersistencia(null, snapshotOmitidos)
         }
     }
 
@@ -140,9 +221,33 @@ object RegistroAvisos {
         }
     }
 
-    fun yaCompletado(id: String): Boolean = synchronized(avisados) { avisados.contains(id) }
+    /** Libera [id] de enCurso solo si sigue reservado por [propietario]. */
+    fun liberarEnCurso(id: String, propietario: String) {
+        synchronized(avisados) {
+            if (enCurso[id] == propietario) {
+                enCurso.remove(id)
+            }
+        }
+    }
 
-    fun estaEnCurso(id: String): Boolean = synchronized(avisados) { enCurso.contains(id) }
+    fun yaCompletado(id: String): Boolean = synchronized(avisados) {
+        avisados.contains(id) || omitidos.contains(id)
+    }
+
+    fun fuePublicada(id: String): Boolean = synchronized(avisados) { avisados.contains(id) }
+
+    fun fueOmitida(id: String): Boolean = synchronized(avisados) { omitidos.contains(id) }
+
+    fun estaEnCurso(id: String): Boolean = synchronized(avisados) { enCurso.containsKey(id) }
+
+    fun estadoDe(id: String): EstadoRegistroAviso = synchronized(avisados) {
+        when {
+            avisados.contains(id) -> EstadoRegistroAviso.PUBLICADA
+            omitidos.contains(id) -> EstadoRegistroAviso.OMITIDA
+            enCurso.containsKey(id) -> EstadoRegistroAviso.EN_CURSO
+            else -> EstadoRegistroAviso.NO_PROCESADO
+        }
+    }
 
     /** Devuelve true si la operación ya fue avisada anteriormente. Si no, la registra, persiste y devuelve false. */
     fun yaNotificadoOAgregar(id: String): Boolean {
@@ -159,18 +264,20 @@ object RegistroAvisos {
                 false
             }
         }
-        snapshotParaPersistir?.let { programarPersistencia(it) }
+        snapshotParaPersistir?.let { programarPersistencia(it, null) }
         return yaEstaba
     }
 
-    private fun programarPersistencia(snapshot: List<String>) {
+    private fun programarPersistencia(snapshotAvisados: List<String>?, snapshotOmitidos: List<String>?) {
         val ctx = appContext ?: return
         scope.launch {
             persistenciaMutex.withLock {
                 runCatching {
-                    val serializado = json.encodeToString(snapshot)
+                    val avisadosJson = snapshotAvisados?.let { json.encodeToString(it) }
+                    val omitidosJson = snapshotOmitidos?.let { json.encodeToString(it) }
                     ctx.registroAvisosDataStore.edit { prefs ->
-                        prefs[keyAvisados] = serializado
+                        if (avisadosJson != null) prefs[keyAvisados] = avisadosJson
+                        if (omitidosJson != null) prefs[keyOmitidos] = omitidosJson
                     }
                 }.onFailure {
                     LogSeguro.w("RegistroAvisos", "No se pudo persistir registro de avisos", it)
@@ -179,10 +286,11 @@ object RegistroAvisos {
         }
     }
 
-    /** Limpia el registro en memoria (y en DataStore si se inicializó Context, útil en pruebas). */
+    /** Limpia el registro en memoria (útil en pruebas). */
     fun limpiar() {
         synchronized(avisados) {
             avisados.clear()
+            omitidos.clear()
             enCurso.clear()
         }
         cargadoDesdeDisco = false

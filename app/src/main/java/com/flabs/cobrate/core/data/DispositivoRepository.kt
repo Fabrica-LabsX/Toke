@@ -21,25 +21,20 @@ open class DispositivoRepository {
     open suspend fun registrar(
         token: String,
         modelo: String? = Build.MODEL
+    ): Result<ResultadoRpc> = registrarConRpc(token) { fn, params ->
+        postgrest.rpc(
+            function = fn,
+            parameters = params
+        ).decodeAs<ResultadoRpc>()
+    }
+
+    internal suspend fun registrarConRpc(
+        token: String,
+        ejecutarRpc: suspend (function: String, parameters: JsonObject) -> ResultadoRpc
     ): Result<ResultadoRpc> = runCatching {
         LogSeguro.d(TAG, "Registrando token de dispositivo: ${token.take(6)}...")
-        val parametros = construirParametrosRegistro(token, modelo)
-        val respuesta = try {
-            postgrest.rpc(
-                function = "registrar_dispositivo",
-                parameters = parametros
-            ).decodeAs<ResultadoRpc>()
-        } catch (err: Throwable) {
-            val msg = err.message.orEmpty()
-            val faltaColumnaRpc = parametros.containsKey("p_modelo") &&
-                (msg.contains("PGRST202", ignoreCase = true) || msg.contains("p_modelo", ignoreCase = true))
-            if (!faltaColumnaRpc) throw err
-            LogSeguro.w(TAG, "RPC registrar_dispositivo sin p_modelo en servidor; reintentando solo con p_token")
-            postgrest.rpc(
-                function = "registrar_dispositivo",
-                parameters = construirParametrosRegistro(token, modelo = null)
-            ).decodeAs<ResultadoRpc>()
-        }
+        val parametros = construirParametrosRegistro(token)
+        val respuesta = ejecutarRpc("registrar_dispositivo", parametros)
 
         if (!respuesta.exito) {
             throw Exception(respuesta.mensaje)
@@ -65,9 +60,8 @@ open class DispositivoRepository {
     internal companion object {
         private const val TAG = "DispositivoRepo"
 
-        fun construirParametrosRegistro(token: String, modelo: String?): JsonObject = buildJsonObject {
+        fun construirParametrosRegistro(token: String): JsonObject = buildJsonObject {
             put("p_token", token)
-            modelo?.trim()?.takeIf { it.isNotBlank() }?.let { put("p_modelo", it) }
         }
     }
 }

@@ -212,10 +212,79 @@ class OperacionRepositoryAuthTest {
 
         val resNegocio = repo.obtenerDelNegocio("neg-1")
         val resId = repo.obtenerPorId("op-1")
+        val resPush = repo.obtenerParaNotificacionPush("op-1")
 
         assertTrue(resNegocio.isFailure)
         assertTrue(resNegocio.exceptionOrNull() is SesionSupabaseNoDisponibleException)
         assertTrue(resId.isFailure)
         assertTrue(resId.exceptionOrNull() is SesionSupabaseNoDisponibleException)
+        assertTrue(resPush.isFailure)
+        assertTrue(resPush.exceptionOrNull() is SesionSupabaseNoDisponibleException)
+    }
+
+    @Test
+    fun obtenerParaNotificacionPush_noConsultaCambiosDeEstadoYConservaDatosDeNotificacion() = runBlocking {
+        var lecturasOperacion = 0
+        var lecturasHistorial = 0
+        val proveedor = object : ProveedorSesionOperacion {
+            override suspend fun asegurarTokenVigente(forzarRefresco: Boolean): Result<String> =
+                Result.success("token-valido")
+        }
+        val dto = OperacionRepository.OperacionDto(
+            id = "op-push-1",
+            negocioId = "neg-1",
+            trabajadorAsignadoId = "trab-1",
+            metodoPago = TipoMetodoCobro.YAPE,
+            metodoCobroId = "met-1",
+            monto = 55.5,
+            estado = EstadoOperacion.ASIGNADA,
+            origenTipo = "DETECTADA",
+            origenEventoId = "ev-1",
+            fechaHora = 1_700_000_000_000L,
+            fechaCreacion = 1_700_000_000_100L,
+            notifSnapshotTitulo = "Yape!",
+            notifSnapshotTexto = "Yape! Maria L. te envió un pago por S/ 55.50",
+            notifSnapshotApp = "com.bcp.innovacxion.yapeapp",
+        )
+        val repo = OperacionRepository(
+            proveedorSesion = proveedor,
+            validadorDueno = { _, _ -> true },
+            sesionLocalUidProvider = { "uid-trab" },
+            lectorOperacionPorId = {
+                lecturasOperacion++
+                dto
+            },
+            lectorHistorialPorOperacionId = {
+                lecturasHistorial++
+                listOf(
+                    OperacionRepository.CambioDeEstadoDto("op-push-1", EstadoOperacion.SIN_ASIGNAR, 1_700_000_000_000L),
+                    OperacionRepository.CambioDeEstadoDto("op-push-1", EstadoOperacion.ASIGNADA, 1_700_000_000_050L),
+                )
+            }
+        )
+
+        // 1. Flujo push FCM: solo consulta 'operaciones', 0 consultas a 'cambios_de_estado'
+        val resPush = repo.obtenerParaNotificacionPush("op-push-1")
+        assertTrue(resPush.isSuccess)
+        val opPush = resPush.getOrThrow()!!
+        assertEquals(1, lecturasOperacion)
+        assertEquals(0, lecturasHistorial)
+        assertEquals("op-push-1", opPush.id)
+        assertEquals("neg-1", opPush.negocioId)
+        assertEquals(55.5, opPush.monto, 0.001)
+        assertEquals(EstadoOperacion.ASIGNADA, opPush.estado)
+        assertEquals(TipoMetodoCobro.YAPE, opPush.metodoPago)
+        assertEquals("Maria L.", opPush.pagador)
+        assertEquals(1_700_000_000_100L, opPush.fechaCreacion)
+        assertEquals("Yape!", opPush.notifSnapshotTitulo)
+        assertEquals("Yape! Maria L. te envió un pago por S/ 55.50", opPush.notifSnapshotTexto)
+
+        // 2. Otras pantallas que llaman a obtenerPorId siguen obteniendo el historial completo
+        val resCompleto = repo.obtenerPorId("op-push-1")
+        assertTrue(resCompleto.isSuccess)
+        val opCompleta = resCompleto.getOrThrow()!!
+        assertEquals(2, lecturasOperacion)
+        assertEquals(1, lecturasHistorial)
+        assertEquals(2, opCompleta.historial.size)
     }
 }

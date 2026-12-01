@@ -153,6 +153,7 @@ internal object SupabaseProveedorSesionOperacion : ProveedorSesionOperacion {
 internal interface OperacionRepositoryContract {
     suspend fun crear(operacion: Operacion): Result<Operacion>
     suspend fun obtenerPorId(id: String): Result<Operacion?>
+    suspend fun obtenerParaNotificacionPush(id: String): Result<Operacion?> = obtenerPorId(id)
     suspend fun obtenerDelNegocio(negocioId: String): Result<List<Operacion>>
     suspend fun obtenerDesde(negocioId: String, desdeFechaHora: Long): Result<List<Operacion>> =
         obtenerDelNegocio(negocioId).map { lista -> lista.filter { it.fechaHora >= desdeFechaHora } }
@@ -175,7 +176,9 @@ internal open class OperacionRepository(
         negocio != null && negocio.dueñoCuentaId == uid
     },
     private val sesionLocalUidProvider: () -> String? = { CuentaStore.sesionActual.value?.id },
-    private val insertorRemoto: (suspend (OperacionDto, List<CambioDeEstadoDto>, String) -> Unit)? = null
+    private val insertorRemoto: (suspend (OperacionDto, List<CambioDeEstadoDto>, String) -> Unit)? = null,
+    private val lectorOperacionPorId: (suspend (String) -> OperacionDto?)? = null,
+    private val lectorHistorialPorOperacionId: (suspend (String) -> List<CambioDeEstadoDto>)? = null
 ) : OperacionRepositoryContract {
 
     private val postgrest by lazy { SupabaseClientProvider.supabase.postgrest }
@@ -342,27 +345,49 @@ internal open class OperacionRepository(
         }
     }
 
+    private suspend fun consultarOperacionDtoPorId(id: String): OperacionDto? {
+        if (lectorOperacionPorId != null) {
+            return lectorOperacionPorId.invoke(id)
+        }
+        return postgrest.from("operaciones")
+            .select(COLUMNAS_OPERACION) {
+                filter { eq("id", id) }
+            }
+            .decodeSingleOrNull<OperacionDto>()
+    }
+
     /**
      * Obtiene una operación por ID y reconstruye su historial completo.
      */
     override suspend fun obtenerPorId(id: String): Result<Operacion?> = runCatching {
         ejecutarConSesion("operaciones/obtenerPorId") {
-            val operacionDto = postgrest.from("operaciones")
-                .select(COLUMNAS_OPERACION) {
-                    filter { eq("id", id) }
-                }
-                .decodeSingleOrNull<OperacionDto>() ?: return@ejecutarConSesion null
+            val operacionDto = consultarOperacionDtoPorId(id) ?: return@ejecutarConSesion null
 
             val historialDtos = runCatching {
-                postgrest.from("cambios_de_estado")
-                    .select(COLUMNAS_CAMBIO_ESTADO) {
-                        filter { eq("operacion_id", id) }
-                        order("timestamp", Order.ASCENDING)
-                    }
-                    .decodeList<CambioDeEstadoDto>()
+                if (lectorHistorialPorOperacionId != null) {
+                    lectorHistorialPorOperacionId.invoke(id)
+                } else {
+                    postgrest.from("cambios_de_estado")
+                        .select(COLUMNAS_CAMBIO_ESTADO) {
+                            filter { eq("operacion_id", id) }
+                            order("timestamp", Order.ASCENDING)
+                        }
+                        .decodeList<CambioDeEstadoDto>()
+                }
             }.getOrDefault(emptyList())
 
             operacionDto.toDomain(historialDtos)
+        }
+    }
+
+    /**
+     * Consulta mínima para el flujo push FCM: obtiene únicamente los campos de la tabla
+     * `operaciones` necesarios para validar y construir la notificación, sin consultar `cambios_de_estado`.
+     */
+    override suspend fun obtenerParaNotificacionPush(id: String): Result<Operacion?> = runCatching {
+        ejecutarConSesion("operaciones/obtenerParaNotificacionPush") {
+            val operacionDto = consultarOperacionDtoPorId(id) ?: return@ejecutarConSesion null
+            operacionDto.toDomain(emptyList())
         }
     }
 

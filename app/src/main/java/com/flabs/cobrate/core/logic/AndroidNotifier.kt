@@ -102,7 +102,7 @@ object AndroidNotifier {
             .setAutoCancel(true)
             .build()
 
-        notificarSeguro(appContext, notifId, notificacion)
+        NotificationManagerCompat.from(appContext).notify(notifId, notificacion)
     }
 
     /** Aviso genérico inmediato (sin datos sensibles) que luego es actualizado en el mismo [notifIdParaOperacion]. */
