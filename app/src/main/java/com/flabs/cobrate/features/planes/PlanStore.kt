@@ -36,9 +36,11 @@ object PlanStore {
     val activacionPendiente: StateFlow<Boolean> = _activacionPendiente
 
     private var contexto: Context? = null
+    @Volatile
     private var negocioActualPlanId: String? = null
+    private val estadosPorNegocio = ConcurrentHashMap<String, EstadoPlan>()
     private val ultimaConsultaPorNegocio = ConcurrentHashMap<String, Long>()
-    private val refreshMutex = Mutex()
+    private val mutexPorNegocio = ConcurrentHashMap<String, Mutex>()
 
     fun init(context: Context) {
         contexto = context.applicationContext
@@ -49,46 +51,68 @@ object PlanStore {
 
     /** Devuelve el estado solo si corresponde al [negocioId] consultado. */
     fun estadoPara(negocioId: String): EstadoPlan? =
-        if (negocioActualPlanId == negocioId) _estado.value else null
+        estadosPorNegocio[negocioId] ?: if (negocioActualPlanId == negocioId) _estado.value else null
 
     suspend fun refrescar(negocioId: String?, forzar: Boolean = false) {
+        refrescarInterno(
+            negocioId = negocioId,
+            forzar = forzar,
+            ahoraFn = { System.currentTimeMillis() },
+            consultarRpc = { id ->
+                SolicitudMetricas.medirHttp("rpc/estado_plan", "rpc/estado_plan:$id") {
+                    SupabaseClientProvider.supabase.postgrest.rpc(
+                        function = "estado_plan",
+                        parameters = buildJsonObject { put("p_negocio_id", id) },
+                    ).decodeAs<EstadoPlanDto>()
+                }
+            },
+        )
+    }
+
+    internal suspend fun refrescarInterno(
+        negocioId: String?,
+        forzar: Boolean = false,
+        ahoraFn: () -> Long = { System.currentTimeMillis() },
+        consultarRpc: suspend (String) -> EstadoPlanDto,
+    ) {
         if (negocioId == null) {
             negocioActualPlanId = null
             _estado.value = null
             return
         }
-        refreshMutex.withLock {
-            val ahora = System.currentTimeMillis()
+        if (negocioActualPlanId != negocioId) {
+            negocioActualPlanId = negocioId
+            _estado.value = estadosPorNegocio[negocioId]
+        }
+        val mutex = mutexPorNegocio.computeIfAbsent(negocioId) { Mutex() }
+        mutex.withLock {
+            val ahora = ahoraFn()
+            val cacheado = estadosPorNegocio[negocioId]
             val ultima = ultimaConsultaPorNegocio[negocioId] ?: 0L
-            if (!forzar && negocioId == negocioActualPlanId && _estado.value != null && (ahora - ultima) < TTL_PLAN_MS) {
+            if (!forzar && cacheado != null && (ahora - ultima) < TTL_PLAN_MS) {
+                if (negocioActualPlanId == negocioId) {
+                    _estado.value = cacheado
+                }
                 SolicitudMetricas.registrarEvitadaPorCache("rpc/estado_plan")
                 return
             }
-            if (negocioId != negocioActualPlanId) {
-                // Al cambiar de negocio se descarta el plan previo (p. ej. si el nuevo es solo colaborador y estado_plan falla).
-                negocioActualPlanId = negocioId
-                _estado.value = null
-            }
             runCatching {
-                SolicitudMetricas.medirHttp("rpc/estado_plan", "rpc/estado_plan:$negocioId") {
-                    SupabaseClientProvider.supabase.postgrest.rpc(
-                        function = "estado_plan",
-                        parameters = buildJsonObject { put("p_negocio_id", negocioId) },
-                    ).decodeAs<EstadoPlanDto>()
+                consultarRpc(negocioId)
+            }.onSuccess { dto ->
+                val nuevo = PlanLogica.aEstado(dto)
+                estadosPorNegocio[negocioId] = nuevo
+                ultimaConsultaPorNegocio[negocioId] = ahoraFn()
+                if (negocioActualPlanId == negocioId) {
+                    _estado.value = nuevo
                 }
-            }.onSuccess {
-                if (negocioActualPlanId != negocioId) return@onSuccess
-                ultimaConsultaPorNegocio[negocioId] = System.currentTimeMillis()
-                val nuevo = PlanLogica.aEstado(it)
-                _estado.value = nuevo
                 // La pantalla de "Pro activado" es solo para el plan de tu propia cuenta: un trabajador que abre un
                 // negocio cuyo dueño es Pro no activó nada.
                 val uid = com.flabs.cobrate.core.data.CuentaStore.sesionActual.value?.id
                 val esMiNegocio = uid != null && com.flabs.cobrate.core.data.NegocioStore.negocios.value
                     .find { n -> n.id == negocioId }?.dueñoCuentaId == uid
-                if (esMiNegocio) registrarPlanVisto(uid!!, nuevo.plan)
+                if (esMiNegocio) registrarPlanVisto(uid, nuevo.plan)
             }.onFailure {
-                LogSeguro.w("PlanStore", "No se pudo consultar el plan", it)
+                LogSeguro.w("PlanStore", "No se pudo consultar el plan; conservando caché previa si existe", it)
             }
         }
     }
@@ -106,16 +130,29 @@ object PlanStore {
         _activacionPendiente.value = false
     }
 
+    /** Invalida el TTL de un negocio para forzar su actualización en la siguiente consulta. */
+    fun invalidar(negocioId: String) {
+        ultimaConsultaPorNegocio.remove(negocioId)
+    }
+
     /** Anota que el servidor rechazó un cobro por cuota agotada, para reflejarlo sin esperar la consulta. */
-    fun marcarCuotaAgotada() {
-        val actual = _estado.value ?: return
+    fun marcarCuotaAgotada(negocioId: String? = negocioActualPlanId) {
+        val targetId = negocioId ?: return
+        val actual = estadoPara(targetId) ?: return
         val limite = actual.limite ?: return
-        _estado.value = actual.copy(usadas = maxOf(actual.usadas, limite))
+        val actualizado = actual.copy(usadas = maxOf(actual.usadas, limite))
+        estadosPorNegocio[targetId] = actualizado
+        ultimaConsultaPorNegocio.remove(targetId)
+        if (negocioActualPlanId == targetId) {
+            _estado.value = actualizado
+        }
     }
 
     fun limpiar() {
         negocioActualPlanId = null
+        estadosPorNegocio.clear()
         ultimaConsultaPorNegocio.clear()
+        mutexPorNegocio.clear()
         _estado.value = null
         _activacionPendiente.value = false
     }

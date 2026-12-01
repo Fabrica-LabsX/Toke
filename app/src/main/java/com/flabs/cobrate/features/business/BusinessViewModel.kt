@@ -41,7 +41,72 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Caché por negocio para códigos de invitación activos con TTL y single-flight por [negocioId].
+ * Evita mezclar códigos entre negocios, oculta vencidos y no borra caché válida ante errores de red.
+ */
+internal class CacheInvitacionesPorNegocio(
+    private val ttlMs: Long = 3 * 60_000L
+) {
+    private val datosPorNegocio = ConcurrentHashMap<String, List<InvitacionTrabajador>>()
+    private val timestampPorNegocio = ConcurrentHashMap<String, Long>()
+    private val mutexPorNegocio = ConcurrentHashMap<String, Mutex>()
+
+    fun leerVigentes(
+        negocioId: String,
+        ahoraMs: Long = System.currentTimeMillis()
+    ): List<InvitacionTrabajador> {
+        val lista = datosPorNegocio[negocioId] ?: return emptyList()
+        return SolicitudesIngreso.codigosVigentes(lista, ahoraMs)
+            .distinctBy { it.codigo }
+            .sortedBy { it.expiracion }
+    }
+
+    fun invalidar(negocioId: String) {
+        timestampPorNegocio.remove(negocioId)
+    }
+
+    fun limpiar() {
+        datosPorNegocio.clear()
+        timestampPorNegocio.clear()
+        mutexPorNegocio.clear()
+    }
+
+    suspend fun obtener(
+        negocioId: String,
+        forzar: Boolean = false,
+        ahoraFn: () -> Long = { System.currentTimeMillis() },
+        fetcher: suspend (String) -> Result<List<InvitacionTrabajador>>
+    ): Result<List<InvitacionTrabajador>> {
+        val mutex = mutexPorNegocio.computeIfAbsent(negocioId) { Mutex() }
+        return mutex.withLock {
+            val ahora = ahoraFn()
+            val ts = timestampPorNegocio[negocioId]
+            val cacheada = datosPorNegocio[negocioId]
+            if (!forzar && ts != null && cacheada != null && (ahora - ts) < ttlMs) {
+                return@withLock Result.success(
+                    SolicitudesIngreso.codigosVigentes(cacheada, ahora)
+                        .distinctBy { it.codigo }
+                        .sortedBy { it.expiracion }
+                )
+            }
+            val res = fetcher(negocioId)
+            res.map { lista ->
+                val vigentes = SolicitudesIngreso.codigosVigentes(lista, ahoraFn())
+                    .distinctBy { it.codigo }
+                    .sortedBy { it.expiracion }
+                datosPorNegocio[negocioId] = vigentes
+                timestampPorNegocio[negocioId] = ahoraFn()
+                vigentes
+            }
+        }
+    }
+}
 
 /**
  * Estado de la aplicación para el lado del Dueño.
@@ -77,8 +142,9 @@ class BusinessViewModel : ViewModel() {
     private val _equipoVisible = MutableStateFlow<List<MiembroEquipo>>(emptyList())
     val equipoVisible: StateFlow<List<MiembroEquipo>> = _equipoVisible.asStateFlow()
 
-    private val ultimaCargaEquipoPorNegocio = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val ultimaCargaEquipoPorNegocio = ConcurrentHashMap<String, Long>()
     private val equipoEnVuelo = Collections.synchronizedSet(mutableSetOf<String>())
+    private val cacheInvitaciones = CacheInvitacionesPorNegocio()
 
     init {
         viewModelScope.launch {
@@ -86,7 +152,9 @@ class BusinessViewModel : ViewModel() {
                 com.flabs.cobrate.features.planes.PlanStore.refrescar(negId, forzar = false)
                 if (negId != null) {
                     cargarEquipoDelNegocio(forzar = false)
-                    cargarCodigosActivos()
+                    _codigosActivos.value = cacheInvitaciones.leerVigentes(negId)
+                } else {
+                    _codigosActivos.value = emptyList()
                 }
             }
         }
@@ -489,14 +557,17 @@ class BusinessViewModel : ViewModel() {
 
     // ---- Métodos para Códigos y Solicitudes (CAPA 45) ----
 
-    fun cargarCodigosActivos() {
+    fun cargarCodigosActivos(forzar: Boolean = false) {
         val negocioId = negocioActualId.value ?: return
         viewModelScope.launch {
-            conReintentoPorReloj {
-                invitacionRepo.codigosActivos(negocioId)
-            }.onSuccess { lista ->
-                val vigentes = SolicitudesIngreso.codigosVigentes(lista, System.currentTimeMillis())
-                _codigosActivos.value = vigentes
+            cacheInvitaciones.obtener(negocioId, forzar = forzar) { id ->
+                conReintentoPorReloj {
+                    invitacionRepo.codigosActivos(id)
+                }
+            }.onSuccess { vigentes ->
+                if (negocioActualId.value == negocioId) {
+                    _codigosActivos.value = vigentes
+                }
             }.onFailure { err ->
                 LogSeguro.w("TokeEquipo", "Error al cargar códigos activos", err)
             }
@@ -508,8 +579,9 @@ class BusinessViewModel : ViewModel() {
         viewModelScope.launch {
             FeedbackManager.setLoading(true, if (aceptar) "Aceptando..." else "Rechazando...")
             relacionRepo.responderSolicitud(negocioId, cuentaId, aceptar).onSuccess { res ->
+                cacheInvitaciones.invalidar(negocioId)
                 cargarEquipoDelNegocio()
-                cargarCodigosActivos()
+                cargarCodigosActivos(forzar = true)
                 FeedbackManager.setLoading(false)
                 FeedbackManager.showSuccess(res.mensaje)
             }.onFailure { err ->
@@ -520,16 +592,19 @@ class BusinessViewModel : ViewModel() {
     }
 
     fun revocarCodigo(codigo: String) {
+        val negocioId = negocioActualId.value
         viewModelScope.launch {
             FeedbackManager.setLoading(true, "Revocando...")
             _codigosActivos.value = _codigosActivos.value.filter { it.codigo != codigo }
             invitacionRepo.revocar(codigo).onSuccess { res ->
+                if (negocioId != null) cacheInvitaciones.invalidar(negocioId)
                 cargarEquipoDelNegocio()
-                cargarCodigosActivos()
+                cargarCodigosActivos(forzar = true)
                 FeedbackManager.setLoading(false)
                 FeedbackManager.showSuccess(res.mensaje)
             }.onFailure { err ->
-                cargarCodigosActivos()
+                if (negocioId != null) cacheInvitaciones.invalidar(negocioId)
+                cargarCodigosActivos(forzar = true)
                 FeedbackManager.setLoading(false)
                 FeedbackManager.showErrorMessage(com.flabs.cobrate.core.logic.ErrorMapper.amable(err, "Error al revocar el código"))
             }
@@ -566,13 +641,14 @@ class BusinessViewModel : ViewModel() {
         val result = InvitacionStore.crear(negocioId, requiereAprobacion)
         if (result.isSuccess) {
             val creada = result.getOrThrow()
+            cacheInvitaciones.invalidar(negocioId)
             val actual = _codigosActivos.value.toMutableList()
             if (actual.none { it.codigo == creada.codigo }) {
                 actual.add(creada)
             }
             _codigosActivos.value = SolicitudesIngreso.codigosVigentes(actual, System.currentTimeMillis())
                 .sortedBy { it.expiracion }
-            cargarCodigosActivos()
+            cargarCodigosActivos(forzar = true)
             return Result.success(creada)
         }
         return result
@@ -585,12 +661,15 @@ class BusinessViewModel : ViewModel() {
         val resRelaciones = runCatching { relacionRepo.relacionesDelNegocio(negocioId) }.getOrNull()
         resRelaciones?.onSuccess { RelacionCuentaNegocioStore.sincronizarNegocio(negocioId, it) }
 
-        val resCodigos = runCatching { invitacionRepo.codigosActivos(negocioId) }.getOrNull()
-        resCodigos?.onSuccess { lista ->
-            val vigentes = SolicitudesIngreso.codigosVigentes(lista, System.currentTimeMillis())
-                .distinctBy { it.codigo }
-                .sortedBy { it.expiracion }
-            _codigosActivos.value = vigentes
+        val resCodigos = runCatching {
+            cacheInvitaciones.obtener(negocioId, forzar = true) { id ->
+                invitacionRepo.codigosActivos(id)
+            }
+        }.getOrNull()
+        resCodigos?.onSuccess { vigentes ->
+            if (negocioActualId.value == negocioId) {
+                _codigosActivos.value = vigentes
+            }
         }
 
         val resMiembros = runCatching { relacionRepo.equipoDeNegocio(negocioId) }.getOrNull()

@@ -67,6 +67,7 @@ fun EquipoScreen(
 
     LaunchedEffect(negocioId) {
         businessViewModel.cargarEquipoDelNegocio()
+        businessViewModel.cargarCodigosActivos(forzar = false)
     }
 
     LaunchedEffect(cantidadSolicitudes) {

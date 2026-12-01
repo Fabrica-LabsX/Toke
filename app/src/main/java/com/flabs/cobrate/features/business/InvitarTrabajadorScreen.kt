@@ -101,6 +101,12 @@ fun InvitarTrabajadorScreen(
         if (esDueno || esAdminActivo) negocio else null
     }
 
+    LaunchedEffect(negocioActivoId) {
+        if (negocioActivoId != null) {
+            businessViewModel.cargarCodigosActivos(forzar = false)
+        }
+    }
+
     LaunchedEffect(invitacionActiva) {
         val inv = invitacionActiva ?: return@LaunchedEffect
         while (true) {

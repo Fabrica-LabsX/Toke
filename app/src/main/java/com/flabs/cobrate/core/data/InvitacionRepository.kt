@@ -3,7 +3,6 @@
 
 package com.flabs.cobrate.core.data
 
-import android.util.Log
 import com.flabs.cobrate.core.logic.LogSeguro
 import com.flabs.cobrate.core.model.EstadoInvitacion
 import com.flabs.cobrate.core.model.InvitacionTrabajador
@@ -40,9 +39,11 @@ object SafeEstadoInvitacionSerializer : KSerializer<EstadoInvitacion?> {
  * Repositorio de Invitaciones de Trabajador conectado a Supabase.
  * CAPA 7d-1.
  */
-internal class InvitacionRepository {
+internal class InvitacionRepository(
+    private val lectorCodigosActivos: (suspend (String) -> List<InvitacionTrabajador>)? = null
+) {
 
-    private val postgrest = SupabaseClientProvider.supabase.postgrest
+    private val postgrest by lazy { SupabaseClientProvider.supabase.postgrest }
 
     suspend fun crear(
         negocioId: String,
@@ -92,28 +93,27 @@ internal class InvitacionRepository {
     }
 
     /**
-     * Limpia en Supabase los códigos expirados (marca como REVOCADA los vencidos y purga los de más de 1 hora).
-     */
-    suspend fun limpiarExpirados(): Result<Unit> = runCatching {
-        postgrest.rpc("limpiar_codigos_expirados")
-    }
-
-    /**
      * Consulta las invitaciones PENDIENTES de un negocio (CAPA 44).
+     * La limpieza de códigos expirados se ejecuta automáticamente mediante Supabase Cron.
      */
-    suspend fun codigosActivos(negocioId: String): Result<List<InvitacionTrabajador>> = runCatching {
-        runCatching { limpiarExpirados() }
-        val ahora = System.currentTimeMillis()
-        postgrest.from("invitaciones_trabajador")
-            .select {
-                filter {
-                    eq("negocio_id", negocioId)
-                    eq("estado", EstadoInvitacion.PENDIENTE.name)
+    suspend fun codigosActivos(
+        negocioId: String,
+        ahoraMs: Long = System.currentTimeMillis()
+    ): Result<List<InvitacionTrabajador>> = runCatching {
+        val lista = if (lectorCodigosActivos != null) {
+            lectorCodigosActivos.invoke(negocioId)
+        } else {
+            postgrest.from("invitaciones_trabajador")
+                .select {
+                    filter {
+                        eq("negocio_id", negocioId)
+                        eq("estado", EstadoInvitacion.PENDIENTE.name)
+                    }
                 }
-            }
-            .decodeList<InvitacionDto>()
-            .mapNotNull { it.toDomainOrNull() }
-            .filter { it.expiracion > ahora }
+                .decodeList<InvitacionDto>()
+                .mapNotNull { it.toDomainOrNull() }
+        }
+        lista.filter { it.expiracion > ahoraMs }
     }
 
     /**
