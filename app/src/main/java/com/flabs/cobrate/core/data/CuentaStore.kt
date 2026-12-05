@@ -78,6 +78,9 @@ object CuentaStore {
     private val cuentaRepo by lazy { CuentaRepository() }
     private val operacionRepo by lazy { OperacionRepository() }
 
+    internal fun leerSesionSeguraLocal(): String? =
+        appContext?.let { SesionSeguraStore(it).leerSesionActiva() }
+
     /**
      * Inicializa el store con el contexto de la app y carga las cuentas
      * persistidas.

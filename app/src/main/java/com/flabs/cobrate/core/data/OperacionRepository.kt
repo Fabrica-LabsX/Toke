@@ -12,12 +12,14 @@ import com.flabs.cobrate.core.model.Operacion
 import com.flabs.cobrate.core.model.OrigenOperacion
 import com.flabs.cobrate.core.model.TipoMetodoCobro
 import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.user.UserSession
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.rpc
 import io.github.jan.supabase.postgrest.query.Order
 import io.ktor.client.plugins.ResponseException
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
@@ -67,17 +69,52 @@ internal interface ProveedorSesionOperacion {
 internal object SupabaseProveedorSesionOperacion : ProveedorSesionOperacion {
     private const val TAG = "OperacionAuth"
     private const val MARGEN_EXPIRACION_SEG = 30L
+    internal const val TIMEOUT_AUTH_INIT_MS = 5_000L
 
-    override suspend fun asegurarTokenVigente(forzarRefresco: Boolean): Result<String> = runCatching {
+    override suspend fun asegurarTokenVigente(forzarRefresco: Boolean): Result<String> {
         val auth = SupabaseClientProvider.supabase.auth
-        auth.awaitInitialization()
+        return asegurarTokenVigenteCon(
+            forzarRefresco = forzarRefresco,
+            timeoutMs = TIMEOUT_AUTH_INIT_MS,
+            awaitInitFn = { auth.awaitInitialization() },
+            sesionActualFn = { auth.currentSessionOrNull() },
+            refrescarFn = { auth.refreshCurrentSession() },
+            sesionGuardadaLocalFn = { CuentaStore.leerSesionSeguraLocal() }
+        )
+    }
 
-        var sesion = auth.currentSessionOrNull()
+    internal suspend fun asegurarTokenVigenteCon(
+        forzarRefresco: Boolean,
+        timeoutMs: Long = TIMEOUT_AUTH_INIT_MS,
+        awaitInitFn: suspend () -> Unit,
+        sesionActualFn: () -> UserSession?,
+        refrescarFn: suspend () -> Unit,
+        sesionGuardadaLocalFn: () -> String?,
+    ): Result<String> = runCatching {
+        val inicioMs = System.currentTimeMillis()
+        LogSeguro.d(TAG, "AUTH_INIT_START forzarRefresco=$forzarRefresco")
+
+        val initCompletado = withTimeoutOrNull(timeoutMs) {
+            awaitInitFn()
+            true
+        } ?: false
+
+        var sesion = sesionActualFn()
+        val sesionLocal = if (!initCompletado) sesionGuardadaLocalFn() else null
+        if (!initCompletado && sesionLocal != null && sesion?.user?.id != null && sesion.user?.id != sesionLocal) {
+            sesion = null
+        }
+
         val ahoraSeg = System.currentTimeMillis() / 1000L
 
         if (sesion == null) {
-            LogSeguro.w(TAG, "endpoint=/rest/v1/operaciones hasSession=false hasToken=false resultado=bloqueado_sin_sesion")
-            throw SesionSupabaseNoDisponibleException(message = "No hay sesión vigente en Supabase Auth")
+            val duracionMs = System.currentTimeMillis() - inicioMs
+            val resTag = if (initCompletado) "sin_token" else "timeout"
+            LogSeguro.w(
+                TAG,
+                "AUTH_INIT_END duracionMs=$duracionMs resultado=$resTag hasSession=false hasToken=false"
+            )
+            throw SesionSupabaseNoDisponibleException(message = "No hay sesión vigente en Supabase Auth ($resTag)")
         }
 
         val expiracionRestanteSeg = sesion.expiresAt.epochSeconds - ahoraSeg
@@ -90,30 +127,36 @@ internal object SupabaseProveedorSesionOperacion : ProveedorSesionOperacion {
                 TAG,
                 "endpoint=/rest/v1/operaciones hasSession=true expiracionEnSeg=$expiracionRestanteSeg accion=refrescar_sesion"
             )
-            val refresco = runCatching { auth.refreshCurrentSession() }
+            val refresco = runCatching { refrescarFn() }
             if (refresco.isFailure) {
+                val duracionMs = System.currentTimeMillis() - inicioMs
+                val resTag = if (initCompletado) "sin_token" else "timeout"
                 LogSeguro.w(
                     TAG,
-                    "endpoint=/rest/v1/operaciones hasSession=true expiracionEnSeg=$expiracionRestanteSeg resultado=fallo_refresco",
+                    "AUTH_INIT_END duracionMs=$duracionMs resultado=$resTag accion=fallo_refresco",
                     refresco.exceptionOrNull()
                 )
                 throw SesionSupabaseNoDisponibleException(
                     message = "No se pudo renovar la sesión de Supabase Auth"
                 )
             }
-            sesion = auth.currentSessionOrNull()
+            sesion = sesionActualFn()
         }
 
         val token = sesion?.accessToken?.takeIf { it.isNotBlank() }
         if (token == null) {
-            LogSeguro.w(TAG, "endpoint=/rest/v1/operaciones hasSession=${sesion != null} hasToken=false resultado=token_ausente")
+            val duracionMs = System.currentTimeMillis() - inicioMs
+            val resTag = if (initCompletado) "sin_token" else "timeout"
+            LogSeguro.w(TAG, "AUTH_INIT_END duracionMs=$duracionMs resultado=$resTag hasToken=false")
             throw SesionSupabaseNoDisponibleException(message = "Access token ausente tras validar sesión")
         }
 
+        val duracionMs = System.currentTimeMillis() - inicioMs
+        val resTag = if (initCompletado) "token_disponible" else "timeout"
         val restanteFinalSeg = sesion.expiresAt.epochSeconds - ahoraSeg
         LogSeguro.d(
             TAG,
-            "endpoint=/rest/v1/operaciones hasSession=true hasToken=true expiracionEnSeg=$restanteFinalSeg resultado=sesion_valida"
+            "AUTH_INIT_END duracionMs=$duracionMs resultado=$resTag hasToken=true expiracionEnSeg=$restanteFinalSeg"
         )
         token
     }

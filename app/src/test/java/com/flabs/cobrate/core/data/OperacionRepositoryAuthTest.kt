@@ -287,4 +287,114 @@ class OperacionRepositoryAuthTest {
         assertEquals(1, lecturasHistorial)
         assertEquals(2, opCompleta.historial.size)
     }
+
+    @Test
+    fun awaitInitializationBloqueado_noEsperaIndefinidamenteYUsaTokenDisponible() = runBlocking {
+        val nuncaTermina = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val sesionVig = io.github.jan.supabase.auth.user.UserSession(
+            accessToken = "jwt-bg-ok",
+            refreshToken = "ref-1",
+            expiresIn = 3600L,
+            tokenType = "bearer",
+            user = io.github.jan.supabase.auth.user.UserInfo(
+                id = "uid-dueno",
+                aud = "authenticated"
+            )
+        )
+
+        var inserciones = 0
+        val proveedorConTimeout = object : ProveedorSesionOperacion {
+            override suspend fun asegurarTokenVigente(forzarRefresco: Boolean): Result<String> =
+                SupabaseProveedorSesionOperacion.asegurarTokenVigenteCon(
+                    forzarRefresco = forzarRefresco,
+                    timeoutMs = 150L,
+                    awaitInitFn = { nuncaTermina.await() },
+                    sesionActualFn = { sesionVig },
+                    refrescarFn = {},
+                    sesionGuardadaLocalFn = { "uid-dueno" }
+                )
+        }
+
+        val repo = OperacionRepository(
+            proveedorSesion = proveedorConTimeout,
+            validadorDueno = { _, _ -> true },
+            sesionLocalUidProvider = { "uid-dueno" },
+            insertorRemoto = { _, _, _ -> inserciones++ }
+        )
+
+        val inicio = System.currentTimeMillis()
+        val res = repo.crear(crearOperacionPrueba("op-timeout-ok"))
+        val transcurrido = System.currentTimeMillis() - inicio
+
+        assertTrue(res.isSuccess)
+        assertEquals(1, inserciones)
+        assertTrue("No debe bloquear > 5s (fue ${transcurrido}ms)", transcurrido < 5_000L)
+    }
+
+    @Test
+    fun sinSesionNiTokenTrasTimeout_noDescartaYRetornaErrorRecuperable() = runBlocking {
+        val nuncaTermina = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val proveedorSinToken = object : ProveedorSesionOperacion {
+            override suspend fun asegurarTokenVigente(forzarRefresco: Boolean): Result<String> =
+                SupabaseProveedorSesionOperacion.asegurarTokenVigenteCon(
+                    forzarRefresco = forzarRefresco,
+                    timeoutMs = 100L,
+                    awaitInitFn = { nuncaTermina.await() },
+                    sesionActualFn = { null },
+                    refrescarFn = {},
+                    sesionGuardadaLocalFn = { "uid-dueno" }
+                )
+        }
+
+        var inserciones = 0
+        val repo = OperacionRepository(
+            proveedorSesion = proveedorSinToken,
+            validadorDueno = { _, _ -> true },
+            sesionLocalUidProvider = { "uid-dueno" },
+            insertorRemoto = { _, _, _ -> inserciones++ }
+        )
+
+        val res = repo.crear(crearOperacionPrueba("op-sin-token"))
+        assertTrue(res.isFailure)
+        assertTrue(res.exceptionOrNull() is SesionSupabaseNoDisponibleException)
+        assertEquals(0, inserciones)
+    }
+
+    @Test
+    fun conTokenVigente_insertaUnaSolaVezSinDuplicar() = runBlocking {
+        val sesionVig = io.github.jan.supabase.auth.user.UserSession(
+            accessToken = "jwt-unico-1",
+            refreshToken = "ref-1",
+            expiresIn = 3600L,
+            tokenType = "bearer",
+            user = io.github.jan.supabase.auth.user.UserInfo(
+                id = "uid-dueno",
+                aud = "authenticated"
+            )
+        )
+
+        var inserciones = 0
+        val proveedor = object : ProveedorSesionOperacion {
+            override suspend fun asegurarTokenVigente(forzarRefresco: Boolean): Result<String> =
+                SupabaseProveedorSesionOperacion.asegurarTokenVigenteCon(
+                    forzarRefresco = forzarRefresco,
+                    timeoutMs = 1_000L,
+                    awaitInitFn = {},
+                    sesionActualFn = { sesionVig },
+                    refrescarFn = {},
+                    sesionGuardadaLocalFn = { "uid-dueno" }
+                )
+        }
+
+        val repo = OperacionRepository(
+            proveedorSesion = proveedor,
+            validadorDueno = { _, _ -> true },
+            sesionLocalUidProvider = { "uid-dueno" },
+            insertorRemoto = { _, _, _ -> inserciones++ }
+        )
+
+        val res = repo.crear(crearOperacionPrueba("op-una-vez"))
+        assertTrue(res.isSuccess)
+        assertEquals(1, inserciones)
+    }
 }

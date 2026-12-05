@@ -611,6 +611,7 @@ class TokeNotificationListenerService : NotificationListenerService() {
                 return@launch
             }
 
+            val inicioCreacionMs = System.currentTimeMillis()
             LogSeguro.d(
                 TAG,
                 "OPERATION_CREATE_START corr=$corrId op=${operacionFinal.id.take(8)} neg=${negocioIdResuelto.take(8)}"
@@ -618,9 +619,10 @@ class TokeNotificationListenerService : NotificationListenerService() {
 
             InMemoryOperationStore.agregar(operacionFinal)
                 .onSuccess {
+                    val duracionMs = System.currentTimeMillis() - inicioCreacionMs
                     LogSeguro.d(
                         TAG,
-                        "SUPABASE_INSERT_SUCCESS corr=$corrId op=${operacionFinal.id.take(8)}"
+                        "SUPABASE_INSERT_SUCCESS corr=$corrId op=${operacionFinal.id.take(8)} duracionMs=$duracionMs"
                     )
                     runCatching {
                         ConfiguracionDeVozStore.asegurarCargado(this@TokeNotificationListenerService)
@@ -640,12 +642,16 @@ class TokeNotificationListenerService : NotificationListenerService() {
                     }
                 }
                 .onFailure { err ->
+                    val duracionMs = System.currentTimeMillis() - inicioCreacionMs
                     if (err is com.flabs.cobrate.core.data.OperacionYaRegistradaException) {
-                        LogSeguro.d(TAG, "SUPABASE_INSERT_DUPLICATE_SKIPPED corr=$corrId op=${operacionFinal.id.take(8)}")
+                        LogSeguro.d(
+                            TAG,
+                            "SUPABASE_INSERT_DUPLICATE_SKIPPED corr=$corrId op=${operacionFinal.id.take(8)} duracionMs=$duracionMs"
+                        )
                     } else {
                         LogSeguro.e(
                             TAG,
-                            "SUPABASE_INSERT_FAILURE corr=$corrId op=${operacionFinal.id.take(8)}",
+                            "SUPABASE_INSERT_FAILURE corr=$corrId op=${operacionFinal.id.take(8)} duracionMs=$duracionMs",
                             err
                         )
                     }
