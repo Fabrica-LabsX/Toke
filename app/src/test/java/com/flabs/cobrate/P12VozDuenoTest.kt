@@ -194,4 +194,48 @@ class P12VozDuenoTest {
         assertTrue(RegistroAvisos.yaCompletado(reciente.id))
         assertFalse(RegistroAvisos.intentarIniciar(reciente.id))
     }
+
+    @Test
+    fun vozDelNegocioApagadaSilenciaColaboradorPeroNoBloqueaEscucharMisCobrosDelDueno() {
+        val op = yapeOp(id = "op-voz-negocio")
+        val config = ConfiguracionDeVoz(
+            activada = true,
+            escucharMisCobros = true,
+            modo = ModoVoz.BASICO,
+            velocidad = 1.0f,
+        )
+
+        val planColabApagado = OperationNotifier.prepararPlanVoz(
+            configGuardada = config,
+            plan = Plan.PRO,
+            operacion = op,
+            accion = AccionAvisoCobro.NOTIFICACION_Y_VOZ_COLABORADOR,
+            negocioVozActiva = false,
+        )
+        assertNotNull(planColabApagado)
+        assertTrue(planColabApagado!!.publicarNotificacion)
+        assertTrue(planColabApagado.vibrar)
+        assertNull(planColabApagado.frase)
+
+        val planColabEncendido = OperationNotifier.prepararPlanVoz(
+            configGuardada = config,
+            plan = Plan.PRO,
+            operacion = op,
+            accion = AccionAvisoCobro.NOTIFICACION_Y_VOZ_COLABORADOR,
+            negocioVozActiva = true,
+        )
+        assertNotNull(planColabEncendido)
+        assertEquals("Pago confirmado en Yape de Juan P., 35.5 soles.", planColabEncendido!!.frase)
+
+        val planDuenoLocal = OperationNotifier.prepararPlanVoz(
+            configGuardada = config,
+            plan = Plan.PRO,
+            operacion = op,
+            accion = AccionAvisoCobro.SOLO_VOZ_DUENO,
+            negocioVozActiva = false,
+        )
+        assertNotNull(planDuenoLocal)
+        assertFalse(planDuenoLocal!!.publicarNotificacion)
+        assertEquals("Pago confirmado en Yape de Juan P., 35.5 soles.", planDuenoLocal.frase)
+    }
 }

@@ -38,17 +38,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.flabs.cobrate.core.data.ConfiguracionDeVozStore
 import com.flabs.cobrate.core.data.CuentaStore
 import com.flabs.cobrate.core.data.NegocioStore
 import com.flabs.cobrate.core.data.PreferenciasAppStore
-import com.flabs.cobrate.core.data.RelacionCuentaNegocioStore
-import com.flabs.cobrate.core.model.EstadoRelacion
-import com.flabs.cobrate.core.model.RolCuentaNegocio
 import com.flabs.cobrate.ui.theme.PlusJakartaSans
 import com.flabs.cobrate.ui.theme.ThemeMode
 import com.flabs.cobrate.ui.theme.TokeMedidas
@@ -69,7 +68,7 @@ data class ItemMas(
 )
 
 /**
- * Menú inferior "Más": aspecto de la app, aviso sin conexión (solo administradores), la lista de
+ * Menú inferior "Más": aspecto de la app, "Escuchar mis cobros" (solo dueños), la lista de
  * destinos y, siempre visibles al pie, Cerrar sesión y Apagar TOKE con su texto completo.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -127,7 +126,7 @@ fun MasSheet(
                 verticalArrangement = Arrangement.spacedBy(TokeMedidas.EntreGrupos),
             ) {
                 SelectorAspecto(paleta)
-                AvisoSinConexion(paleta)
+                VozEnMas(paleta)
                 ListaDestinos(paleta, items) { item -> ejecutarConCierre(item.onClick) }
                 Spacer(modifier = Modifier.height(4.dp))
             }
@@ -199,56 +198,94 @@ private fun OpcionAspecto(paleta: TokePaleta, texto: String, elegido: Boolean, m
 }
 
 
-/** Interruptor del dueño: avisar cuando un cobro detectado no pudo llegar al equipo por falta de internet. */
+/** Control de voz en el menú Más: dueño controla "Escuchar mis cobros"; colaborador controla "Avisar los pagos en voz alta". */
 @Composable
-private fun AvisoSinConexion(paleta: TokePaleta) {
+private fun VozEnMas(paleta: TokePaleta) {
     val sesionActual by CuentaStore.sesionActual.collectAsState()
     val negocioActivoId by NegocioStore.negocioActivoId.collectAsState()
-    val relaciones by RelacionCuentaNegocioStore.relaciones.collectAsState()
+    val negocios by NegocioStore.negocios.collectAsState()
+    val negocioActivo = remember(negocioActivoId, negocios) {
+        negocios.find { it.id == negocioActivoId }
+    } ?: return
 
-    val esAdminActivo = remember(sesionActual?.id, negocioActivoId, relaciones) {
-        val uid = sesionActual?.id ?: return@remember false
-        val negId = negocioActivoId ?: return@remember false
-        relaciones.any {
-            it.cuentaId == uid &&
-                it.negocioId == negId &&
-                it.rol == RolCuentaNegocio.ADMINISTRADOR &&
-                it.estado == EstadoRelacion.ACTIVA
-        }
+    val esDuenoDelNegocio = remember(sesionActual?.id, negocioActivo.dueñoCuentaId) {
+        val uid = sesionActual?.id
+        uid != null && negocioActivo.dueñoCuentaId == uid
     }
-    if (!esAdminActivo) return
 
-    val activo by PreferenciasAppStore.avisarCobroEnviado.collectAsState()
+    val configVoz by ConfiguracionDeVozStore.configuracion.collectAsState()
+    if (esDuenoDelNegocio) {
+        val activo = configVoz.escucharMisCobros
+        InterruptorMas(
+            paleta = paleta,
+            titulo = "Escuchar mis cobros",
+            descripcion = "Toke dirá en voz alta tus cobros detectados en este dispositivo.",
+            activado = activo,
+            habilitado = true,
+            onCambia = { enabled -> ConfiguracionDeVozStore.actualizar { it.copy(escucharMisCobros = enabled) } },
+        )
+    } else {
+        val vozNegocioActiva = negocioActivo.vozActiva
+        val activo = vozNegocioActiva && configVoz.activada
+        InterruptorMas(
+            paleta = paleta,
+            titulo = "Avisar los pagos en voz alta",
+            descripcion = if (vozNegocioActiva) {
+                "Cuando llega un pago, el celular lo dice."
+            } else {
+                "(Pídele al dueño del negocio que active esta función)"
+            },
+            activado = activo,
+            habilitado = vozNegocioActiva,
+            onCambia = { enabled -> ConfiguracionDeVozStore.actualizar { it.copy(activada = enabled) } },
+        )
+    }
+}
+
+@Composable
+private fun InterruptorMas(
+    paleta: TokePaleta,
+    titulo: String,
+    descripcion: String,
+    activado: Boolean,
+    habilitado: Boolean,
+    onCambia: (Boolean) -> Unit,
+) {
     Surface(
-        onClick = { PreferenciasAppStore.setAvisarCobroEnviado(!activo) },
+        onClick = { if (habilitado) onCambia(!activado) },
+        enabled = habilitado,
         shape = RoundedCornerShape(18.dp),
         color = paleta.tarjeta,
         border = BorderStroke(1.dp, paleta.borde),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().alpha(if (habilitado) 1f else 0.55f),
     ) {
         Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Avisar si no hay conexión",
+                    text = titulo,
                     style = TextStyle(fontFamily = PlusJakartaSans, fontWeight = FontWeight.Bold, fontSize = 15.sp),
                     color = paleta.textoPrincipal,
                 )
                 Text(
-                    text = "Si detectas un cobro sin internet, verás “Cobro detectado, esperando red” hasta que llegue a tu equipo.",
+                    text = descripcion,
                     style = TextStyle(fontFamily = PlusJakartaSans, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 18.sp),
                     color = paleta.textoSecundario,
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
             Switch(
-                checked = activo,
-                onCheckedChange = { PreferenciasAppStore.setAvisarCobroEnviado(it) },
+                checked = activado,
+                onCheckedChange = { enabled -> if (habilitado) onCambia(enabled) },
+                enabled = habilitado,
                 colors = SwitchDefaults.colors(
                     checkedTrackColor = paleta.verde,
                     checkedThumbColor = paleta.verdeTexto,
                     uncheckedTrackColor = paleta.bordeControl,
                     uncheckedBorderColor = paleta.bordeControl,
                     uncheckedThumbColor = paleta.tarjeta,
+                    disabledUncheckedTrackColor = paleta.bordeControl,
+                    disabledUncheckedBorderColor = paleta.bordeControl,
+                    disabledUncheckedThumbColor = paleta.tarjeta,
                 ),
             )
         }

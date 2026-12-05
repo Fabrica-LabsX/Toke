@@ -106,20 +106,18 @@ object ServiciosToke {
 
         if (!esGeneracionValida(gen)) return@withContext
 
+        runCatching {
+            TokeNotificationListenerService.revincular(appContext)
+            LogSeguro.d(TAG, "2. TokeNotificationListenerService -> revinculado")
+        }
+
         val uid = CuentaStore.sesionActual.value?.id
         if (uid != null && esGeneracionValida(gen)) {
             runCatching {
                 RegistroDispositivos.init(appContext)
                 CuentaStore.sincronizarDatos(uid, forzar = false)
                 RegistroDispositivos.registrar(FirebaseProveedorDeToken(), DispositivoRepository(), uid = uid, forzar = false)
-                LogSeguro.d(TAG, "2. Datos y FCM re-sincronizados para UID ${uid.take(6)}")
-            }
-        }
-
-        if (esGeneracionValida(gen)) {
-            runCatching {
-                TokeNotificationListenerService.revincular(appContext)
-                LogSeguro.d(TAG, "3. TokeNotificationListenerService -> revinculado")
+                LogSeguro.d(TAG, "3. Datos y FCM re-sincronizados para UID ${uid.take(6)}")
             }
         }
     }

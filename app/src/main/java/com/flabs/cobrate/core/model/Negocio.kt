@@ -19,7 +19,9 @@ data class Negocio(
     // Cuenta que creó/administra el negocio.
     val dueñoCuentaId: String,
     // Color de marca de la empresa (formato Hex #RRGGBB).
-    val colorMarca: String? = null
+    val colorMarca: String? = null,
+    // Si el dueño habilitó "Avisar en voz alta" para los cobros que reciba el negocio.
+    val vozActiva: Boolean = true
 )
 
 /** Rubro general del negocio; su icono es el icono del negocio. MARISQUERIA se conserva solo para negocios antiguos (se ve como Restaurante). */

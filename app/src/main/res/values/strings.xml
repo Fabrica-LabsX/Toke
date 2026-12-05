@@ -14,7 +14,7 @@
     <string name="nombre_mis_negocios">Mis negocios</string>
     <string name="nombre_mi_plan">Mi plan</string>
     <string name="nombre_permisos">Permisos</string>
-    <string name="nombre_aviso_voz">Aviso en voz alta</string>
+    <string name="nombre_aviso_voz">Avisar en voz alta</string>
     <string name="dialogo_cerrar_titulo">¿Cerrar sesión?</string>
     <string name="dialogo_cerrar_texto">Dejarás de recibir avisos de cobros en este celular.</string>
     <string name="dialogo_cerrar_confirmar">Cerrar sesión</string>
@@ -146,6 +146,10 @@
     <string name="cuenta_password_incorrecta">La contraseña no es correcta.</string>
     <string name="cuenta_error_red">Sin conexión. Revisa tu internet e inténtalo de nuevo. (Código RED)</string>
     <string name="cuenta_error_general">No se pudo completar. Inténtalo de nuevo en unos minutos.</string>
+    <string name="cuenta_id_titulo">ID de cuenta TOKE</string>
+    <string name="cuenta_id_ayuda">Identificador para soporte y gestión de tu cuenta</string>
+    <string name="cuenta_id_copiar">Copiar ID de cuenta</string>
+    <string name="cuenta_id_copiado">ID de cuenta copiado</string>
 
     <!-- Actualizador -->
     <string name="actualizacion_titulo_obligatoria">Actualiza TOKE</string>

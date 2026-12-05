@@ -15,6 +15,8 @@ import java.util.TimeZone
 /** Periodos que el dueño puede ver y exportar. */
 enum class PeriodoReporte(val titulo: String, val detalle: String) {
     DIA("Hoy", "Desde las 12:00 a. m. de hoy"),
+    AYER("Ayer", "Todo el día de ayer"),
+    ANTEAYER("Anteayer", "Todo el día de anteayer"),
     SEMANA("Esta semana", "Desde el lunes"),
     MES("Este mes", "Desde el día 1"),
     ANIO("Este año", "Desde el 1 de enero"),
@@ -37,6 +39,8 @@ object ReportesLogica {
         }
         when (periodo) {
             PeriodoReporte.DIA -> Unit
+            PeriodoReporte.AYER -> c.add(Calendar.DAY_OF_YEAR, -1)
+            PeriodoReporte.ANTEAYER -> c.add(Calendar.DAY_OF_YEAR, -2)
             PeriodoReporte.SEMANA -> c.add(Calendar.DAY_OF_YEAR, -((c.get(Calendar.DAY_OF_WEEK) + 5) % 7))
             PeriodoReporte.MES -> c.set(Calendar.DAY_OF_MONTH, 1)
             PeriodoReporte.ANIO -> c.set(Calendar.DAY_OF_YEAR, 1)
@@ -48,7 +52,9 @@ object ReportesLogica {
     fun fin(periodo: PeriodoReporte, ahora: Long, zona: TimeZone = TimeZone.getDefault()): Long {
         val c = Calendar.getInstance(zona).apply { timeInMillis = inicio(periodo, ahora, zona) }
         when (periodo) {
-            PeriodoReporte.DIA -> c.add(Calendar.DAY_OF_YEAR, 1)
+            PeriodoReporte.DIA,
+            PeriodoReporte.AYER,
+            PeriodoReporte.ANTEAYER -> c.add(Calendar.DAY_OF_YEAR, 1)
             PeriodoReporte.SEMANA -> c.add(Calendar.DAY_OF_YEAR, 7)
             PeriodoReporte.MES -> c.add(Calendar.MONTH, 1)
             PeriodoReporte.ANIO -> c.add(Calendar.YEAR, 1)

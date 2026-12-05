@@ -105,9 +105,9 @@ private fun homeColors(): HomePalette {
         TextoPrincipal = p.textoPrincipal,
         TextoSecundario = p.textoSecundario,
         EnlaceVerTodas = p.enlaceVerde,
-        Chip1Fondo = p.tileFondo,
-        Chip1Dot = p.textoPrincipal,
-        Chip1Texto = p.textoPrincipal,
+        Chip1Fondo = p.seleccionFondo,
+        Chip1Dot = p.seleccionTexto,
+        Chip1Texto = p.seleccionTexto,
         Chip2Fondo = p.ambar,
         Chip2Texto = p.ambarTexto,
         OfflineFondo = p.rojoFondo,
@@ -896,7 +896,6 @@ private fun ResumenCard(
                 Surface(
                     shape = RoundedCornerShape(9999.dp),
                     color = homeColors().Chip1Fondo,
-                    border = BorderStroke(1.dp, homeColors().TarjetaBorde)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

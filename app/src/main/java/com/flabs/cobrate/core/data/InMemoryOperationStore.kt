@@ -7,7 +7,6 @@ package com.flabs.cobrate.core.data
 import com.flabs.cobrate.core.logic.LogSeguro
 import android.content.Context
 import android.util.Log
-import com.flabs.cobrate.core.logic.EstadoObservabilidadEnvio
 import com.flabs.cobrate.core.logic.NetworkMonitor
 import com.flabs.cobrate.core.model.Operacion
 import com.flabs.cobrate.core.model.EstadoOperacion

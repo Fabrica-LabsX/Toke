@@ -45,6 +45,7 @@ import com.flabs.cobrate.core.data.ConfiguracionDeVozStore
 import com.flabs.cobrate.core.data.CuentaStore
 import com.flabs.cobrate.core.data.NegocioStore
 import com.flabs.cobrate.core.logic.AndroidTtsVoiceEngine
+import com.flabs.cobrate.core.logic.FeedbackManager
 import com.flabs.cobrate.core.model.ConfiguracionDeVoz
 import com.flabs.cobrate.core.model.ModoVoz
 import com.flabs.cobrate.features.acceso.BotonAcceso
@@ -54,7 +55,9 @@ import com.flabs.cobrate.features.planes.PlanLogica
 import com.flabs.cobrate.features.planes.PlanStore
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import com.flabs.cobrate.ui.theme.PlusJakartaSans
 import com.flabs.cobrate.ui.theme.TokeMedidas
 import com.flabs.cobrate.ui.theme.TokePaleta
@@ -77,6 +80,10 @@ fun VoiceSettingsScreen(
     val sesionActual by CuentaStore.sesionActual.collectAsState()
     val negocios by NegocioStore.negocios.collectAsState()
     val negocioActivoId by NegocioStore.negocioActivoId.collectAsState()
+    val negocioActivo = remember(negocios, negocioActivoId) {
+        negocios.find { it.id == negocioActivoId }
+    }
+    val vozNegocioActiva = negocioActivo?.vozActiva ?: true
     val esDuenoDeAlgunNegocio = remember(sesionActual?.id, negocios) {
         val uid = sesionActual?.id
         uid != null && negocios.any { it.dueñoCuentaId == uid }
@@ -84,6 +91,7 @@ fun VoiceSettingsScreen(
     val planNegocio = negocioActivoId?.let { PlanStore.estadoPara(it)?.plan } ?: planEstado?.plan
     val puedeBasico = PlanLogica.puedeVozBasica(planNegocio)
     var verActivacion by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     // En Free la voz es Cauteloso aunque antes quedara guardado Básico.
     val modoEfectivo = if (puedeBasico) config.modo else ModoVoz.CAUTELOSO
 
@@ -120,17 +128,17 @@ fun VoiceSettingsScreen(
             )
         }
 
-        TarjetaActivacion(paleta, config.activada) { activa ->
-            ConfiguracionDeVozStore.actualizar { it.copy(activada = activa) }
-        }
-
-        if (esDuenoDeAlgunNegocio) {
-            TarjetaEscucharMisCobros(paleta, config.escucharMisCobros) { escuchar ->
-                ConfiguracionDeVozStore.actualizar { it.copy(escucharMisCobros = escuchar) }
+        TarjetaActivacion(paleta, vozNegocioActiva) { activa ->
+            val negId = negocioActivo?.id ?: return@TarjetaActivacion
+            scope.launch {
+                val res = NegocioStore.actualizarVozActiva(negId, activa)
+                if (res.isFailure) {
+                    FeedbackManager.showErrorMessage(res.exceptionOrNull()?.message ?: "No se pudo actualizar el aviso en voz alta")
+                }
             }
         }
 
-        if (config.activada || (esDuenoDeAlgunNegocio && config.escucharMisCobros)) {
+        if (vozNegocioActiva || (esDuenoDeAlgunNegocio && config.escucharMisCobros)) {
             Text(
                 text = "QUÉ TANTO DICE",
                 style = TextStyle(fontFamily = PlusJakartaSans, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.8.sp),
@@ -172,20 +180,9 @@ fun VoiceSettingsScreen(
 private fun TarjetaActivacion(paleta: TokePaleta, activada: Boolean, onCambia: (Boolean) -> Unit) {
     TarjetaInterruptorVoz(
         paleta = paleta,
-        titulo = "Avisar los pagos en voz alta",
-        descripcion = "Cuando llega un pago, el celular lo dice.",
+        titulo = "Avisar en voz alta",
+        descripcion = "Cuando tu negocio reciba un cobro, Toke lo anunciará en voz alta en los dispositivos del equipo.",
         activado = activada,
-        onCambia = onCambia,
-    )
-}
-
-@Composable
-private fun TarjetaEscucharMisCobros(paleta: TokePaleta, activado: Boolean, onCambia: (Boolean) -> Unit) {
-    TarjetaInterruptorVoz(
-        paleta = paleta,
-        titulo = "Escuchar mis cobros",
-        descripcion = "Cuando este celular detecte un pago de Yape de tu negocio, Toke lo dirá en voz alta. No muestra ningún aviso nuevo y respeta el modo de voz que elegiste.",
-        activado = activado,
         onCambia = onCambia,
     )
 }

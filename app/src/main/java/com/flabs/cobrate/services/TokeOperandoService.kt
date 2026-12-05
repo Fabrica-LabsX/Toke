@@ -81,6 +81,13 @@ class TokeOperandoService : Service() {
             LogSeguro.w(TAG, "Excepción actualizando notificación a estado operativo", err)
         }
 
+        if (!TokeNotificationListenerService.estaConectado()) {
+            runCatching {
+                TokeNotificationListenerService.revincular(this)
+                LogSeguro.d(TAG, "Listener desconectado al iniciar servicio operativo; solicitando revinculación.")
+            }
+        }
+
         return START_STICKY
     }
 

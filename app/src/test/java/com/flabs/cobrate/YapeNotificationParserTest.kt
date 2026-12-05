@@ -207,4 +207,18 @@ class YapeNotificationParserTest {
             assertEquals("El caso \"$caso\" no debió aceptarse como pago", ResultadoParseo.NoEsPago, resultado)
         }
     }
+
+    @Test
+    fun notificacionYapeConEspacioNoSeparableSeParseaCorrectamente() {
+        val textoNormal = "Jose Vas* te envió un pago por S/ 10. El cód. de seguridad es: 690"
+        val textoNbsp = "Jose Vas*\u00A0te envió un pago por S/\u00A010. El cód. de seguridad es: 690"
+
+        listOf(textoNormal, textoNbsp).forEach { texto ->
+            val resultado = NotificationParser.parsear(tituloConfirmacion, texto, paqueteYape)
+            assertEquals(
+                ResultadoParseo.MontoDetectado(10.0, NivelConfianzaParseo.ALTA, "Jose Vas*"),
+                resultado
+            )
+        }
+    }
 }

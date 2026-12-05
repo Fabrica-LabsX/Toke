@@ -126,6 +126,20 @@ internal class NegocioRepository {
         Unit
     }
 
+    /** Activa o desactiva "Avisar en voz alta" para el negocio en Supabase (solo dueño). */
+    suspend fun actualizarVozNegocio(negocioId: String, vozActiva: Boolean): Result<Unit> = runCatching {
+        SupabaseProveedorSesionOperacion.ejecutarConSesion("negocios/actualizarVoz") {
+            postgrest.rpc(
+                function = "actualizar_voz_negocio",
+                parameters = buildJsonObject {
+                    put("p_negocio_id", negocioId)
+                    put("p_voz_activa", vozActiva)
+                }
+            )
+            Unit
+        }
+    }
+
     suspend fun obtenerNegociosDeCuenta(cuentaId: String): Result<List<Negocio>> = runCatching {
         SupabaseProveedorSesionOperacion.ejecutarConSesion("negocios/obtenerNegociosDeCuenta") {
             // Negocios donde es dueño O donde existe una relación activa.
@@ -173,7 +187,8 @@ internal class NegocioRepository {
         @Serializable(with = SafeTipoNegocioSerializer::class)
         @SerialName("tipo") val tipo: TipoNegocio,
         @SerialName("dueno_cuenta_id") val duenoCuentaId: String,
-        @SerialName("color_marca") val colorMarca: String? = null
+        @SerialName("color_marca") val colorMarca: String? = null,
+        @SerialName("voz_activa") val vozActiva: Boolean = true
     )
 
     @Serializable
@@ -192,7 +207,8 @@ internal fun Negocio.toDto() = NegocioRepository.NegocioDto(
     nombre = nombre,
     tipo = tipo,
     duenoCuentaId = dueñoCuentaId,
-    colorMarca = colorMarca
+    colorMarca = colorMarca,
+    vozActiva = vozActiva
 )
 
 internal fun NegocioRepository.NegocioDto.toDomain() = Negocio(
@@ -200,5 +216,6 @@ internal fun NegocioRepository.NegocioDto.toDomain() = Negocio(
     nombre = nombre,
     tipo = tipo,
     dueñoCuentaId = duenoCuentaId,
-    colorMarca = colorMarca
+    colorMarca = colorMarca,
+    vozActiva = vozActiva
 )

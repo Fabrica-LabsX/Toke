@@ -67,7 +67,8 @@ internal class NegocioLocalStore(private val context: Context) {
         val nombre: String,
         val tipo: TipoNegocio,
         val dueñoCuentaId: String,
-        val colorMarca: String? = null
+        val colorMarca: String? = null,
+        val vozActiva: Boolean = true
     )
 }
 
@@ -79,7 +80,8 @@ private fun Negocio.aDto(): NegocioLocalStore.NegocioDto =
         nombre = nombre,
         tipo = tipo,
         dueñoCuentaId = dueñoCuentaId,
-        colorMarca = colorMarca
+        colorMarca = colorMarca,
+        vozActiva = vozActiva
     )
 
 internal fun NegocioLocalStore.NegocioDto.aModelo(): Negocio =
@@ -88,5 +90,6 @@ internal fun NegocioLocalStore.NegocioDto.aModelo(): Negocio =
         nombre = nombre,
         tipo = tipo,
         dueñoCuentaId = dueñoCuentaId,
-        colorMarca = colorMarca
+        colorMarca = colorMarca,
+        vozActiva = vozActiva
     )

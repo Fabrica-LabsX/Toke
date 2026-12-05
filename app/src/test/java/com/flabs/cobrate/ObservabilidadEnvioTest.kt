@@ -5,7 +5,6 @@ package com.flabs.cobrate
 
 import com.flabs.cobrate.core.data.ElementoPendiente
 import com.flabs.cobrate.core.data.EstadoSincronizacion
-import com.flabs.cobrate.core.data.PreferenciasAppStore
 import com.flabs.cobrate.core.data.dto.OperacionLocalDto
 import com.flabs.cobrate.core.model.CambioDeEstado
 import com.flabs.cobrate.core.model.EstadoOperacion
@@ -20,14 +19,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ObservabilidadEnvioTest {
-
-    @Test
-    fun testPreferenciaAvisarCobroEnviadoOffPorDefecto() {
-        assertFalse(
-            "La preferencia 'avisarCobroEnviado' debe ser false por defecto",
-            PreferenciasAppStore.avisarCobroEnviado.value
-        )
-    }
 
     @Test
     fun testEstadoOperacionIndependienteDeEstadoSincronizacion() {

@@ -18,17 +18,8 @@ import com.flabs.cobrate.core.model.TipoMetodoCobro
 import com.flabs.cobrate.services.TokeActionReceiver
 
 /**
- * Estados posibles para la observabilidad de envío de un cobro hacia Supabase.
- */
-enum class EstadoObservabilidadEnvio {
-    ESPERANDO_RED,
-    ERROR,
-    ENVIADO
-}
-
-/**
  * Disparador de notificaciones internas de TOKE (CAPA 13).
- * Actualizado para soporte de estado "Operando", Alertas de Configuración y Observabilidad de Envío.
+ * Actualizado para soporte de estado "Operando" y Alertas de Configuración.
  */
 object AndroidNotifier {
 
@@ -40,9 +31,6 @@ object AndroidNotifier {
 
     private const val CHANNEL_RUNNING_ID = "toke_running"
     private const val CHANNEL_RUNNING_NOMBRE = "TOKE en ejecución"
-
-    private const val CHANNEL_OBSERVABILIDAD_ID = "toke_observabilidad_envio"
-    private const val CHANNEL_OBSERVABILIDAD_NOMBRE = "Estado de envío a trabajadores"
 
     // IDs estables de notificación (C11 & CAPA 30)
     const val NOTIF_ID_OPERANDO = 5001
@@ -223,69 +211,6 @@ object AndroidNotifier {
         notificarSeguro(appContext, NOTIF_ID_ALERTA_METODO_BASE + tipo.ordinal, notificacion)
     }
 
-    /**
-     * Muestra una notificación discreta de observabilidad sobre el estado de transmisión
-     * de un cobro hacia Supabase ("Esperando red", "Hubo un error", "Cobro enviado a trabajadores").
-     * Canal exclusivo: toke_observabilidad_envio (IMPORTANCE_LOW, silencioso).
-     * ID Estable por operación: operacionId.hashCode() para actualizar/reemplazar transiciones.
-     */
-    /** Quita el aviso "esperando red" de un cobro cuando ya llegó al equipo. */
-    fun cancelarObservabilidadEnvio(context: Context, operacionId: String) {
-        androidx.core.app.NotificationManagerCompat.from(context.applicationContext).cancel(operacionId.hashCode())
-    }
-
-    fun mostrarObservabilidadEnvio(
-        context: Context,
-        operacionId: String,
-        monto: Double,
-        metodoNombre: String?,
-        estado: EstadoObservabilidadEnvio
-    ) {
-        val appContext = context.applicationContext
-        declararCanales(appContext)
-
-        val prefijo = if (estado == EstadoObservabilidadEnvio.ESPERANDO_RED) "¡Cobro detectado!" else "Cobro"
-        val titulo = if (!metodoNombre.isNullOrBlank()) {
-            "$prefijo $metodoNombre · S/ ${"%.2f".format(monto)}"
-        } else {
-            "$prefijo · S/ ${"%.2f".format(monto)}"
-        }
-
-        val texto = when (estado) {
-            EstadoObservabilidadEnvio.ESPERANDO_RED -> "Esperando red. Se enviará a tu equipo al reconectar."
-            EstadoObservabilidadEnvio.ERROR -> "Hubo un error al enviar el cobro."
-            EstadoObservabilidadEnvio.ENVIADO -> "Cobro enviado a trabajadores."
-        }
-
-        val notifId = operacionId.hashCode()
-        val builder = NotificationCompat.Builder(appContext, CHANNEL_OBSERVABILIDAD_ID)
-            .setSmallIcon(com.flabs.cobrate.R.drawable.ic_stat_toke)
-            .setContentTitle(titulo)
-            .setContentText(texto)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setSilent(true)
-            .setAutoCancel(true)
-
-        if (estado == EstadoObservabilidadEnvio.ENVIADO) {
-            // Notificación ENVIADO es discreta y auto-expira tras 10s para evitar acumulación
-            builder.setTimeoutAfter(10000L)
-        } else if (estado == EstadoObservabilidadEnvio.ERROR) {
-            val intentRetry = Intent(appContext, TokeActionReceiver::class.java).apply {
-                action = TokeActionReceiver.ACTION_REINTENTAR_ENVIO_COBRO
-                putExtra(TokeActionReceiver.EXTRA_OPERACION_ID, operacionId)
-            }
-            val pendingRetry = PendingIntent.getBroadcast(
-                appContext,
-                notifId,
-                intentRetry,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            builder.addAction(0, "Reintentar", pendingRetry)
-        }
-
-        notificarSeguro(appContext, notifId, builder.build())
-    }
-
     /** Cancela una notificación activa. */
     fun cancelar(context: Context, notificationId: Int) {
         NotificationManagerCompat.from(context.applicationContext).cancel(notificationId)
@@ -381,20 +306,6 @@ object AndroidNotifier {
             manager.createNotificationChannel(canal)
         }
 
-        // 3. Canal de Observabilidad de Envío (Low/Silent)
-        if (manager.getNotificationChannel(CHANNEL_OBSERVABILIDAD_ID) == null) {
-            val canal = NotificationChannel(
-                CHANNEL_OBSERVABILIDAD_ID,
-                CHANNEL_OBSERVABILIDAD_NOMBRE,
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                setShowBadge(false)
-                enableVibration(false)
-                enableLights(false)
-            }
-            manager.createNotificationChannel(canal)
-        }
-        
         canalesDeclarados = true
     }
 

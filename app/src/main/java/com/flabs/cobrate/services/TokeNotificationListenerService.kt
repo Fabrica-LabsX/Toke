@@ -69,7 +69,7 @@ class TokeNotificationListenerService : NotificationListenerService() {
     private var sessionMonitorJob: Job? = null
     private var operationalMonitorJob: Job? = null
     private var sessionJob: Job? = null
-    private var currentSessionUid: String? = null
+    @Volatile private var currentSessionUid: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -104,6 +104,7 @@ class TokeNotificationListenerService : NotificationListenerService() {
         MetodoDeCobroStore.init(this)
         EstadoServiciosStore.init(this)
         
+        currentSessionUid = CuentaStore.sesionActual.value?.id
         iniciarMonitoreoSesion()
         
         LogSeguro.d(TAG, "Listener conectado y stores inicializados. pid=${Process.myPid()} t=${marcaTiempo()}")
@@ -209,7 +210,7 @@ class TokeNotificationListenerService : NotificationListenerService() {
         }
 
         // CAPA 3-FIX: Captura de contexto de identidad para aislamiento.
-        val sesionAlInicio = currentSessionUid
+        val sesionAlInicio = currentSessionUid ?: CuentaStore.sesionActual.value?.id
         val negocioId = resolverNegocioActual()
 
         if (sesionAlInicio == null || negocioId == null) {
@@ -352,8 +353,9 @@ class TokeNotificationListenerService : NotificationListenerService() {
 
         val job = sessionJob ?: Job()
         serviceScope.launch(job) {
-            if (currentSessionUid != sesionAlInicio) {
-                LogSeguro.w(TAG, "[STALE] Abortando creación: cambio de sesión detectado ($sesionAlInicio -> $currentSessionUid)")
+            val sesionActual = currentSessionUid ?: CuentaStore.sesionActual.value?.id
+            if (sesionActual != sesionAlInicio) {
+                LogSeguro.w(TAG, "[STALE] Abortando creación: cambio de sesión detectado ($sesionAlInicio -> $sesionActual)")
                 return@launch
             }
 
@@ -448,6 +450,8 @@ class TokeNotificationListenerService : NotificationListenerService() {
         @Volatile
         private var instance: TokeNotificationListenerService? = null
 
+        fun estaConectado(): Boolean = instance?.isListenerConnected == true
+
         fun desvincular() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 instance?.requestUnbind()
@@ -456,7 +460,10 @@ class TokeNotificationListenerService : NotificationListenerService() {
 
         fun revincular(context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                requestRebind(ComponentName(context, TokeNotificationListenerService::class.java))
+                val appContext = context.applicationContext
+                if (com.flabs.cobrate.core.logic.PermisosChecker.accesoNotificacionesConcedido(appContext)) {
+                    requestRebind(ComponentName(appContext, TokeNotificationListenerService::class.java))
+                }
             }
         }
     }

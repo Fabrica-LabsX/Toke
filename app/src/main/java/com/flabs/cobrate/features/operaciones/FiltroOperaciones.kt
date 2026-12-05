@@ -4,6 +4,7 @@
 package com.flabs.cobrate.features.operaciones
 
 import com.flabs.cobrate.core.model.EstadoOperacion
+import com.flabs.cobrate.core.model.MetodoDeCobro
 import com.flabs.cobrate.core.model.Operacion
 import com.flabs.cobrate.core.model.TipoMetodoCobro
 import java.util.Locale
@@ -15,9 +16,11 @@ import java.util.Locale
 
 enum class PestanaOperaciones { TODAS, PENDIENTES }
 
-/** Rango de tiempo. [minutos] null significa "sin límite". */
+/** Rango de tiempo. [minutos] null significa día calendario o "sin límite". */
 enum class RangoTiempo(val etiqueta: String, val minutos: Long?) {
     HOY("Hoy", null),
+    AYER("Ayer", null),
+    ANTEAYER("Anteayer", null),
     DIEZ_MIN("10 min", 10),
     TREINTA_MIN("30 min", 30),
     SESENTA_MIN("60 min", 60),
@@ -36,6 +39,14 @@ enum class FiltroBilletera(val etiqueta: String) {
         PLIN -> metodo == TipoMetodoCobro.PLIN
         BANCOS -> metodo != null && metodo != TipoMetodoCobro.YAPE && metodo != TipoMetodoCobro.PLIN
     }
+
+    companion object {
+        fun desdeTipo(tipo: TipoMetodoCobro): FiltroBilletera = when (tipo) {
+            TipoMetodoCobro.YAPE -> YAPE
+            TipoMetodoCobro.PLIN -> PLIN
+            else -> BANCOS
+        }
+    }
 }
 
 data class FiltrosOperaciones(
@@ -47,6 +58,12 @@ data class FiltrosOperaciones(
 
 object FiltroOperaciones {
 
+    /** Devuelve los grupos de billetera correspondientes a los métodos registrados en el negocio. */
+    fun billeterasRegistradas(metodos: List<MetodoDeCobro>): List<FiltroBilletera> {
+        val presentes = metodos.map { FiltroBilletera.desdeTipo(it.tipo) }.toSet()
+        return FiltroBilletera.entries.filter { it in presentes }
+    }
+
     /** Operaciones que cumplen todos los filtros, de la más reciente a la más antigua. */
     fun aplicar(
         operaciones: List<Operacion>,
@@ -54,8 +71,9 @@ object FiltroOperaciones {
         ahora: Long,
         asignacionHabilitada: Boolean = true,
     ): List<Operacion> {
-        val limiteTiempo = if (filtros.rango == RangoTiempo.HOY) inicioDelDia(ahora)
-        else filtros.rango.minutos?.let { ahora - it * 60 * 1000L } ?: 0L
+        val inicioHoy = inicioDelDia(ahora)
+        val inicioAyer = inicioDeHaceDias(ahora, 1)
+        val inicioAnteayer = inicioDeHaceDias(ahora, 2)
 
         return operaciones.filter { op ->
             val cumplePestana = when (filtros.pestana) {
@@ -63,21 +81,37 @@ object FiltroOperaciones {
                 PestanaOperaciones.TODAS -> true
             }
             val cumpleBusqueda = coincideBusqueda(op, filtros.texto)
-            val cumpleTiempo = if (limiteTiempo > 0) op.fechaHora >= limiteTiempo else true
+            val cumpleTiempo = when (filtros.rango) {
+                RangoTiempo.HOY -> op.fechaHora >= inicioHoy
+                RangoTiempo.AYER -> op.fechaHora >= inicioAyer && op.fechaHora < inicioHoy
+                RangoTiempo.ANTEAYER -> op.fechaHora >= inicioAnteayer && op.fechaHora < inicioAyer
+                RangoTiempo.DIEZ_MIN,
+                RangoTiempo.TREINTA_MIN,
+                RangoTiempo.SESENTA_MIN,
+                RangoTiempo.UNA_HORA -> {
+                    val limite = ahora - (filtros.rango.minutos ?: 0L) * 60 * 1000L
+                    op.fechaHora >= limite
+                }
+                RangoTiempo.PERSONALIZADO -> true
+            }
             val cumpleBilletera = filtros.billetera?.coincide(op.metodoPago) ?: true
 
             cumplePestana && cumpleBusqueda && cumpleTiempo && cumpleBilletera
         }.sortedByDescending { it.fechaHora }
     }
 
-    /** Medianoche de hoy en la hora del celular, en milisegundos. */
-    fun inicioDelDia(ahora: Long): Long = java.util.Calendar.getInstance().apply {
+    /** Medianoche de hace [dias] días en la hora del celular, en milisegundos. */
+    fun inicioDeHaceDias(ahora: Long, dias: Int): Long = java.util.Calendar.getInstance().apply {
         timeInMillis = ahora
+        add(java.util.Calendar.DAY_OF_YEAR, -dias)
         set(java.util.Calendar.HOUR_OF_DAY, 0)
         set(java.util.Calendar.MINUTE, 0)
         set(java.util.Calendar.SECOND, 0)
         set(java.util.Calendar.MILLISECOND, 0)
     }.timeInMillis
+
+    /** Medianoche de hoy en la hora del celular, en milisegundos. */
+    fun inicioDelDia(ahora: Long): Long = inicioDeHaceDias(ahora, 0)
 
     fun contarPendientes(operaciones: List<Operacion>, asignacionHabilitada: Boolean = true): Int =
         if (!asignacionHabilitada) 0 else operaciones.count { it.estado == EstadoOperacion.SIN_ASIGNAR }

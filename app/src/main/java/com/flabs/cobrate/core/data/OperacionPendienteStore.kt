@@ -11,7 +11,6 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.flabs.cobrate.core.data.dto.CambioDeEstadoLocalDto
 import com.flabs.cobrate.core.data.dto.OperacionLocalDto
 import com.flabs.cobrate.core.logic.AndroidNotifier
-import com.flabs.cobrate.core.logic.EstadoObservabilidadEnvio
 import com.flabs.cobrate.core.logic.LogSeguro
 import com.flabs.cobrate.core.logic.NetworkMonitor
 import com.flabs.cobrate.core.model.CambioDeEstado
@@ -180,13 +179,6 @@ object OperacionPendienteStore {
         actual.add(ElementoPendiente(operacion, ownerId, estadoSincronizacion))
         _todasLasPendientes.value = actual
         guardarEnDisco(context, actual)
-        
-        val estadoEnvio = if (estadoSincronizacion == EstadoSincronizacion.ERROR) {
-            EstadoObservabilidadEnvio.ERROR
-        } else {
-            EstadoObservabilidadEnvio.ESPERANDO_RED
-        }
-        notificarSiCorresponde(context, operacion, estadoEnvio)
         LogSeguro.d(TAG, "Operación ${operacion.id} agregada a la cola ($estadoSincronizacion, Owner: $ownerId)")
     }
 
@@ -212,7 +204,6 @@ object OperacionPendienteStore {
             LogSeguro.d(TAG, "Reintento manual exitoso para ${operacion.id.take(8)}. Eliminando de cola.")
             reintentosPorOperacion.remove(operacion.id)
             eliminarDeCola(context, operacion.id)
-            notificarSiCorresponde(context, operacion, EstadoObservabilidadEnvio.ENVIADO)
             return Result.success(Unit)
         } else {
             val error = result.exceptionOrNull()
@@ -230,7 +221,6 @@ object OperacionPendienteStore {
                 )
                 registrarBackoff(operacion.id)
                 actualizarEstadoSincronizacion(context, operacionId, EstadoSincronizacion.ERROR)
-                notificarSiCorresponde(context, operacion, EstadoObservabilidadEnvio.ERROR)
                 return Result.failure(error)
             }
 
@@ -238,9 +228,6 @@ object OperacionPendienteStore {
             val sinRed = !NetworkMonitor.disponible.value
             val nuevoEstadoSinc = if (sinRed) EstadoSincronizacion.ESPERANDO_RED else EstadoSincronizacion.ERROR
             actualizarEstadoSincronizacion(context, operacionId, nuevoEstadoSinc)
-
-            val estadoEnvio = if (sinRed) EstadoObservabilidadEnvio.ESPERANDO_RED else EstadoObservabilidadEnvio.ERROR
-            notificarSiCorresponde(context, operacion, estadoEnvio)
 
             LogSeguro.e(TAG, "Reintento manual fallido para ${operacion.id.take(8)}", error)
             return Result.failure(error ?: Exception("Error en envío"))
@@ -290,7 +277,6 @@ object OperacionPendienteStore {
                     LogSeguro.d(TAG, "Reintento de cola exitoso para ${operacion.id.take(8)}.")
                     reintentosPorOperacion.remove(operacion.id)
                     eliminarDeCola(context, operacion.id)
-                    notificarSiCorresponde(context, operacion, EstadoObservabilidadEnvio.ENVIADO)
                 } else {
                     val error = result.exceptionOrNull()
                     if (error is SecurityException) {
@@ -304,16 +290,12 @@ object OperacionPendienteStore {
                         )
                         registrarBackoff(operacion.id)
                         actualizarEstadoSincronizacion(context, operacion.id, EstadoSincronizacion.ERROR)
-                        notificarSiCorresponde(context, operacion, EstadoObservabilidadEnvio.ERROR)
                         break
                     } else {
                         registrarBackoff(operacion.id)
                         val sinRed = !NetworkMonitor.disponible.value
                         val nuevoEstadoSinc = if (sinRed) EstadoSincronizacion.ESPERANDO_RED else EstadoSincronizacion.ERROR
                         actualizarEstadoSincronizacion(context, operacion.id, nuevoEstadoSinc)
-
-                        val estadoEnvio = if (sinRed) EstadoObservabilidadEnvio.ESPERANDO_RED else EstadoObservabilidadEnvio.ERROR
-                        notificarSiCorresponde(context, operacion, estadoEnvio)
                     }
                 }
             }
@@ -356,46 +338,6 @@ object OperacionPendienteStore {
                 prefs[pendientesKey] = json.encodeToString(filtradosDisco.map { it.operacion.aDto(it.ownerId, it.estadoSincronizacion) })
             }
         }
-    }
-
-    /**
-     * Valida que la cuenta actual sea Dueño o ADMINISTRADOR en estado ACTIVA del negocio activo y
-     * tenga activado el aviso sin conexión (avisarCobroEnviado) antes de avisar de un cobro que espera red o falló.
-     */
-    fun notificarSiCorresponde(context: Context, operacion: Operacion, estadoEnvio: EstadoObservabilidadEnvio) {
-        // Ya no se avisa de cobros enviados: solo se retira el aviso de "esperando red" si había uno.
-        if (estadoEnvio == EstadoObservabilidadEnvio.ENVIADO) {
-            AndroidNotifier.cancelarObservabilidadEnvio(context, operacion.id)
-            return
-        }
-        val cuentaId = CuentaStore.sesionActual.value?.id ?: return
-        val negocioIdActivo = NegocioStore.negocioActivoId.value ?: return
-
-        if (negocioIdActivo != operacion.negocioId) return
-
-        val negocio = NegocioStore.buscarPorId(negocioIdActivo)
-        val esDuenoDirecto = negocio?.dueñoCuentaId == cuentaId
-
-        val relacion = RelacionCuentaNegocioStore.relaciones.value.find {
-            it.cuentaId == cuentaId && it.negocioId == negocioIdActivo
-        }
-        val esAdminActivo = relacion?.rol == RolCuentaNegocio.ADMINISTRADOR && relacion.estado == EstadoRelacion.ACTIVA
-
-        if (!esDuenoDirecto && !esAdminActivo) {
-            return
-        }
-
-        if (!PreferenciasAppStore.avisarCobroEnviado.value) {
-            return
-        }
-
-        AndroidNotifier.mostrarObservabilidadEnvio(
-            context = context,
-            operacionId = operacion.id,
-            monto = operacion.monto,
-            metodoNombre = operacion.metodoPago?.name,
-            estado = estadoEnvio
-        )
     }
 
     /** Limpia memoria local en logout sin destruir el archivo DataStore en disco. */

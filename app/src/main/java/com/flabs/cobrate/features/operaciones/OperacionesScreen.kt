@@ -20,6 +20,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +32,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.flabs.cobrate.components.CampoBusqueda
+import com.flabs.cobrate.core.data.MetodoDeCobroStore
+import com.flabs.cobrate.core.data.NegocioStore
 import com.flabs.cobrate.core.model.EstadoOperacion
 import com.flabs.cobrate.core.model.Operacion
 import com.flabs.cobrate.ui.theme.PlusJakartaSans
@@ -54,9 +57,22 @@ fun OperacionesScreen(
     val esOscuro = tokeEsOscuro()
     // Sin 2 trabajadores activos no hay pagos por asignar: no hay pestaña ni sección ni botón de asignar.
     val asignacionHabilitada = rememberAsignacionHabilitada()
+    val metodosPorNegocio by MetodoDeCobroStore.metodosPorNegocio.collectAsState()
+    val negocioActivoId by NegocioStore.negocioActivoId.collectAsState()
+    val billeterasDisponibles = remember(metodosPorNegocio, negocioActivoId) {
+        val metodos = negocioActivoId?.let { metodosPorNegocio[it] }.orEmpty()
+        FiltroOperaciones.billeterasRegistradas(metodos)
+    }
 
     var filtrosElegidos by remember { mutableStateOf(FiltrosOperaciones()) }
-    val filtros = if (asignacionHabilitada) filtrosElegidos else filtrosElegidos.copy(pestana = PestanaOperaciones.TODAS)
+    val filtros = filtrosElegidos.let { f ->
+        val conPestana = if (asignacionHabilitada) f else f.copy(pestana = PestanaOperaciones.TODAS)
+        if (conPestana.billetera != null && conPestana.billetera !in billeterasDisponibles) {
+            conPestana.copy(billetera = null)
+        } else {
+            conPestana
+        }
+    }
 
     val visibles = remember(operaciones, filtros, asignacionHabilitada) {
         FiltroOperaciones.aplicar(operaciones, filtros, System.currentTimeMillis(), asignacionHabilitada)
@@ -110,6 +126,7 @@ fun OperacionesScreen(
                     esOscuro = esOscuro,
                     rango = filtros.rango,
                     billetera = filtros.billetera,
+                    billeterasDisponibles = billeterasDisponibles,
                     onRango = { filtrosElegidos = filtrosElegidos.copy(rango = it) },
                     onBilletera = { filtrosElegidos = filtrosElegidos.copy(billetera = it) },
                 )

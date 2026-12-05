@@ -156,6 +156,18 @@ object NegocioStore {
         return resultado
     }
 
+    /** Activa o desactiva "Avisar en voz alta" del negocio y lo persiste localmente si el servidor lo acepta. */
+    suspend fun actualizarVozActiva(negocioId: String, vozActiva: Boolean): Result<Unit> {
+        val resultado = repository.actualizarVozNegocio(negocioId, vozActiva)
+        if (resultado.isSuccess) {
+            _negocios.value = _negocios.value.map {
+                if (it.id == negocioId) it.copy(vozActiva = vozActiva) else it
+            }
+            persistir()
+        }
+        return resultado
+    }
+
     /** Busca un negocio por su id. Null si no existe. */
     fun buscarPorId(negocioId: String): Negocio? =
         _negocios.value.find { it.id == negocioId }

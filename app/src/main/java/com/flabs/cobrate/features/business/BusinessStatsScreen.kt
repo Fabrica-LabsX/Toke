@@ -5,6 +5,7 @@ package com.flabs.cobrate.features.business
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -222,7 +223,9 @@ private fun SelectorPeriodo(paleta: TokePaleta, actual: PeriodoReporte, bloquead
             .fillMaxWidth()
             .height(TokeMedidas.BotonAltura)
             .background(paleta.tileFondo, RoundedCornerShape(9999.dp))
+            .horizontalScroll(rememberScrollState())
             .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         PeriodoReporte.entries.forEach { p ->
             val elegido = p == actual
@@ -230,9 +233,9 @@ private fun SelectorPeriodo(paleta: TokePaleta, actual: PeriodoReporte, bloquead
                 onClick = { onElegir(p) },
                 shape = RoundedCornerShape(9999.dp),
                 color = if (elegido) paleta.seleccionFondo else androidx.compose.ui.graphics.Color.Transparent,
-                modifier = Modifier.weight(1f).height(TokeMedidas.BotonAltura - 8.dp),
+                modifier = Modifier.height(TokeMedidas.BotonAltura - 8.dp),
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
                     Text(
                         text = corto(p),
                         style = TextStyle(fontFamily = PlusJakartaSans, fontWeight = if (elegido) FontWeight.Bold else FontWeight.Medium, fontSize = 14.sp),
@@ -247,6 +250,8 @@ private fun SelectorPeriodo(paleta: TokePaleta, actual: PeriodoReporte, bloquead
 
 private fun corto(p: PeriodoReporte) = when (p) {
     PeriodoReporte.DIA -> "Día"
+    PeriodoReporte.AYER -> "Ayer"
+    PeriodoReporte.ANTEAYER -> "Anteayer"
     PeriodoReporte.SEMANA -> "Semana"
     PeriodoReporte.MES -> "Mes"
     PeriodoReporte.ANIO -> "Año"
@@ -291,6 +296,7 @@ private fun ElegirPeriodoHoja(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = TokeMedidas.MargenLateral),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

@@ -456,6 +456,11 @@ fun CobrateApp() {
                         val intent = Intent(appContext, TokeOperandoService::class.java)
                         ContextCompat.startForegroundService(appContext, intent)
                     }
+                    if (!com.flabs.cobrate.services.TokeNotificationListenerService.estaConectado()) {
+                        runCatching {
+                            com.flabs.cobrate.services.TokeNotificationListenerService.revincular(appContext)
+                        }
+                    }
                 } else {
                     runCatching {
                         appContext.stopService(Intent(appContext, TokeOperandoService::class.java))
@@ -855,9 +860,11 @@ fun CobrateApp() {
 
             composable(Routes.PERMISOS_DUENO) {
                 val cuentaId = CuentaStore.sesionActual.collectAsState().value?.id ?: ""
+                val negocioActivoId by NegocioStore.negocioActivoId.collectAsState()
+                val negocios by NegocioStore.negocios.collectAsState()
                 val misRelaciones by RelacionCuentaNegocioStore.relaciones.collectAsState()
-                val reqs = remember(cuentaId, misRelaciones) {
-                    RequisitosPermisos.para(cuentaId, misRelaciones)
+                val reqs = remember(cuentaId, negocioActivoId, negocios, misRelaciones) {
+                    RequisitosPermisos.paraNegocioActivo(cuentaId, negocioActivoId, negocios, misRelaciones)
                 }
                 DiagnosticoPermisosScreen(
                     requisitos = reqs,
@@ -928,9 +935,6 @@ fun CobrateApp() {
             val baseItems = mutableListOf(
                 ItemMas(stringResource(R.string.nombre_mis_negocios), TokeIcons.Maletin) {
                     navController.irADetalle(Routes.MIS_NEGOCIOS)
-                },
-                ItemMas(stringResource(R.string.nombre_aviso_voz), TokeIcons.VolumenAlto) {
-                    navController.irADetalle(Routes.VOZ)
                 },
                 ItemMas(stringResource(R.string.nombre_permisos), TokeIcons.EscudoCandado) {
                     navController.irADetalle(Routes.PERMISOS_DUENO)

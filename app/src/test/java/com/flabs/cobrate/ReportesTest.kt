@@ -36,9 +36,23 @@ class ReportesTest {
     @Test
     fun iniciosDeCadaPeriodo() {
         assertEquals(ms(2026, 11, 6, 0), ReportesLogica.inicio(PeriodoReporte.DIA, ahora, utc))
+        assertEquals(ms(2026, 11, 5, 0), ReportesLogica.inicio(PeriodoReporte.AYER, ahora, utc))
+        assertEquals(ms(2026, 11, 4, 0), ReportesLogica.inicio(PeriodoReporte.ANTEAYER, ahora, utc))
         assertEquals(ms(2026, 11, 2, 0), ReportesLogica.inicio(PeriodoReporte.SEMANA, ahora, utc))
         assertEquals(ms(2026, 11, 1, 0), ReportesLogica.inicio(PeriodoReporte.MES, ahora, utc))
         assertEquals(ms(2026, 1, 1, 0), ReportesLogica.inicio(PeriodoReporte.ANIO, ahora, utc))
+    }
+
+    @Test
+    fun filtraAyerYAnteayerCorrectamente() {
+        val ops = listOf(
+            op("hoy", ms(2026, 11, 6, 9), 10.0),
+            op("ayer", ms(2026, 11, 5, 18), 20.0),
+            op("anteayer", ms(2026, 11, 4, 14), 30.0),
+            op("masAtras", ms(2026, 11, 3, 14), 40.0),
+        )
+        assertEquals(listOf("ayer"), ReportesLogica.filtrar(ops, PeriodoReporte.AYER, ahora, utc).map { it.id })
+        assertEquals(listOf("anteayer"), ReportesLogica.filtrar(ops, PeriodoReporte.ANTEAYER, ahora, utc).map { it.id })
     }
 
     @Test

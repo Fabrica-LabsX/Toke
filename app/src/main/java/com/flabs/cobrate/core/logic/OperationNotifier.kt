@@ -90,6 +90,7 @@ object OperationNotifier {
         plan: Plan?,
         operacion: Operacion,
         accion: AccionAvisoCobro,
+        negocioVozActiva: Boolean = true,
     ): PlanVozCobro? {
         if (accion == AccionAvisoCobro.OMITIR) return null
         val configEfectiva = if (PlanLogica.puedeVozBasica(plan)) configGuardada
@@ -97,7 +98,7 @@ object OperationNotifier {
         val publicarNotificacion = accion == AccionAvisoCobro.NOTIFICACION_Y_VOZ_COLABORADOR
         val hablar = when (accion) {
             AccionAvisoCobro.SOLO_VOZ_DUENO -> configGuardada.escucharMisCobros
-            AccionAvisoCobro.NOTIFICACION_Y_VOZ_COLABORADOR -> configGuardada.activada
+            AccionAvisoCobro.NOTIFICACION_Y_VOZ_COLABORADOR -> negocioVozActiva && configGuardada.activada
             AccionAvisoCobro.OMITIR -> false
         }
         val frase = if (hablar) {
@@ -224,8 +225,9 @@ object OperationNotifier {
                 return ResultadoNotificacion.SIN_SESION
             }
 
-            val esDueno = NegocioStore.negocios.value
-                .find { it.id == operacion.negocioId }?.dueñoCuentaId == cuentaId
+            val negocioOperacion = NegocioStore.negocios.value.find { it.id == operacion.negocioId }
+            val esDueno = negocioOperacion?.dueñoCuentaId == cuentaId
+            val negocioVozActiva = negocioOperacion?.vozActiva ?: true
             val relacion = RelacionCuentaNegocioStore.relaciones.value.find {
                 it.cuentaId == cuentaId && it.negocioId == operacion.negocioId
             }
@@ -317,7 +319,7 @@ object OperationNotifier {
             resultadoTerminal = true
 
             // Voz y Vibración (CAPA 14+ / CAPA 66 P3 / CAPA 75 P12)
-            val planVoz = prepararPlanVoz(configGuardada, planNegocio, operacion, accion)
+            val planVoz = prepararPlanVoz(configGuardada, planNegocio, operacion, accion, negocioVozActiva)
             if (planVoz != null) {
                 if (planVoz.vibrar) {
                     runCatching { vibrarFn() }

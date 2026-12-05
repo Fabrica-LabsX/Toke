@@ -131,7 +131,13 @@ object YapeNotificationParser {
         }
 
         val evaluados = candidatos
-            .map { it.replace(Regex("""[\r\n]+"""), " ").trim() }
+            .map {
+                it.replace('\u00A0', ' ')
+                    .replace('\u2007', ' ')
+                    .replace('\u202F', ' ')
+                    .replace(Regex("""[\r\n]+"""), " ")
+                    .trim()
+            }
             .filter { it.isNotEmpty() }
             .distinct()
 

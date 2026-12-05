@@ -4,7 +4,6 @@
 package com.flabs.cobrate.core.data
 
 import android.content.Context
-import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -30,16 +29,12 @@ object PreferenciasAppStore {
     private val _themeMode = MutableStateFlow(ThemeMode.LIGHT)
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
-    private val _avisarCobroEnviado = MutableStateFlow(false)
-    val avisarCobroEnviado: StateFlow<Boolean> = _avisarCobroEnviado.asStateFlow()
-
     private var currentSessionUid: String? = null
     private var appContext: Context? = null
 
     private val Context.dataStore by preferencesDataStore(name = "preferencias_app")
 
     private fun keyTema(uid: String) = stringPreferencesKey("theme_$uid")
-    private fun keyAvisarCobroEnviado(uid: String) = booleanPreferencesKey("avisar_cobro_enviado_$uid")
 
     /**
      * Inicializa el store y observa la sesión para cargar las preferencias correspondientes.
@@ -47,7 +42,7 @@ object PreferenciasAppStore {
     fun init(context: Context) {
         val ctx = context.applicationContext
         appContext = ctx
-        
+
         scope.launch {
             CuentaStore.sesionActual.collect { cuenta ->
                 val newUid = cuenta?.id
@@ -56,9 +51,7 @@ object PreferenciasAppStore {
                     if (newUid != null) {
                         cargarPreferencias(newUid)
                     } else {
-                        // Antes de login o tras logout -> valores por defecto
                         _themeMode.value = ThemeMode.LIGHT
-                        _avisarCobroEnviado.value = false
                     }
                 }
             }
@@ -67,16 +60,13 @@ object PreferenciasAppStore {
 
     private suspend fun cargarPreferencias(uid: String) {
         val ctx = appContext ?: return
-        val (tema, avisar) = ctx.dataStore.data.map { prefs ->
-            val temaSaved = prefs[keyTema(uid)]?.let { name ->
+        val tema = ctx.dataStore.data.map { prefs ->
+            prefs[keyTema(uid)]?.let { name ->
                 runCatching { ThemeMode.valueOf(name) }.getOrNull()
             } ?: ThemeMode.LIGHT
-            val avisarSaved = prefs[keyAvisarCobroEnviado(uid)] ?: false
-            temaSaved to avisarSaved
         }.first()
 
         _themeMode.value = tema
-        _avisarCobroEnviado.value = avisar
     }
 
     /**
@@ -90,22 +80,6 @@ object PreferenciasAppStore {
             scope.launch {
                 ctx.dataStore.edit { prefs ->
                     prefs[keyTema(uid)] = mode.name
-                }
-            }
-        }
-    }
-
-    /**
-     * Cambia la opción de avisar cuando se envía un cobro a trabajadores y la persiste por UID.
-     */
-    fun setAvisarCobroEnviado(enabled: Boolean) {
-        _avisarCobroEnviado.value = enabled
-        val uid = currentSessionUid
-        val ctx = appContext
-        if (uid != null && ctx != null) {
-            scope.launch {
-                ctx.dataStore.edit { prefs ->
-                    prefs[keyAvisarCobroEnviado(uid)] = enabled
                 }
             }
         }

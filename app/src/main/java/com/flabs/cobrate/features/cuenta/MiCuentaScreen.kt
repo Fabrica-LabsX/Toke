@@ -3,6 +3,9 @@
 
 package com.flabs.cobrate.features.cuenta
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -33,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -40,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import com.flabs.cobrate.R
 import com.flabs.cobrate.core.data.CuentaStore
 import com.flabs.cobrate.core.data.SupabaseAuthBridge
+import com.flabs.cobrate.core.logic.FeedbackManager
 import com.flabs.cobrate.features.acceso.AccesoFondo
 import com.flabs.cobrate.features.acceso.BotonAcceso
 import com.flabs.cobrate.features.acceso.BotonAtras
@@ -103,6 +108,14 @@ fun MiCuentaScreen(onVolver: () -> Unit, onCuentaEliminada: () -> Unit) {
     val msgCorreoInvalido = stringResource(R.string.cuenta_correo_invalido)
     val msgCorreoIgual = stringResource(R.string.cuenta_correo_igual)
     val msgNombreOk = stringResource(R.string.cuenta_nombre_ok)
+    val msgIdCopiado = stringResource(R.string.cuenta_id_copiado)
+    val idCuenta = usuario?.id?.takeIf { it.isNotBlank() } ?: cuenta?.id?.takeIf { it.isNotBlank() }
+
+    fun copiarIdCuenta(id: String) {
+        val clipboard = contexto.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        clipboard.setPrimaryClip(ClipData.newPlainText("ID de cuenta TOKE", id))
+        FeedbackManager.showSuccess(msgIdCopiado)
+    }
 
     AccesoFondo(paleta = paleta) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -141,6 +154,55 @@ fun MiCuentaScreen(onVolver: () -> Unit, onCuentaEliminada: () -> Unit) {
                         )
                     } else {
                         Text(stringResource(R.string.cuenta_sin_correo_explicacion), style = estilo(FontWeight.Medium, 13), color = paleta.textoSecundario)
+                    }
+                }
+                if (idCuenta != null) {
+                    Tarjeta(paleta) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.cuenta_id_titulo),
+                                    style = estilo(FontWeight.SemiBold, 12),
+                                    color = paleta.textoSecundario,
+                                )
+                                Text(
+                                    text = idCuenta,
+                                    style = TextStyle(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                    ),
+                                    color = paleta.textoPrincipal,
+                                )
+                                Text(
+                                    text = stringResource(R.string.cuenta_id_ayuda),
+                                    style = estilo(FontWeight.Medium, 12),
+                                    color = paleta.textoSecundario,
+                                )
+                            }
+                            Surface(
+                                onClick = { copiarIdCuenta(idCuenta) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = paleta.tileFondo,
+                                border = BorderStroke(1.dp, paleta.bordeControl),
+                                modifier = Modifier.size(TokeMedidas.BotonIcono),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        painter = painterResource(id = TokeIcons.Copiar),
+                                        contentDescription = stringResource(R.string.cuenta_id_copiar),
+                                        tint = paleta.textoPrincipal,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 mensaje?.let { Aviso(paleta, it, error = false) }
