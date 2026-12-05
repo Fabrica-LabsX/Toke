@@ -11,6 +11,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Fuente del control "SERVICIOS" compartida en memoria (singleton) con
@@ -29,6 +30,9 @@ object EstadoServiciosStore {
     private val _estados = MutableStateFlow<List<EstadoServicios>>(emptyList())
     val estados: StateFlow<List<EstadoServicios>> = _estados
 
+    private val _listo = MutableStateFlow<Boolean>(false)
+    val listo: StateFlow<Boolean> = _listo.asStateFlow()
+
     private var localStore: EstadoServiciosLocalStore? = null
 
     /**
@@ -41,7 +45,11 @@ object EstadoServiciosStore {
             val store = EstadoServiciosLocalStore(appContext)
             localStore = store
             scope.launch {
-                _estados.value = store.leerUnaVez().map { it.aModelo() }
+                try {
+                    _estados.value = store.leerUnaVez().map { it.aModelo() }
+                } finally {
+                    _listo.value = true
+                }
             }
         }
     }

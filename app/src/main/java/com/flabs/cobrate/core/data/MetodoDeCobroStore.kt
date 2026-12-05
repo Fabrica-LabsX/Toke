@@ -73,6 +73,20 @@ object MetodoDeCobroStore {
         _metodosPorNegocio.value[negocioId] ?: emptyList()
 
     /**
+     * Si el negocio aún no está en memoria (p. ej. arranque en frío en segundo plano),
+     * carga sus métodos desde el DataStore local sin bloquear con red.
+     */
+    suspend fun asegurarCargadoLocal(negocioId: String) {
+        if (_metodosPorNegocio.value.containsKey(negocioId)) return
+        val local = localStore?.leerPorNegocio(negocioId) ?: return
+        if (local.isNotEmpty() && !_metodosPorNegocio.value.containsKey(negocioId)) {
+            _metodosPorNegocio.value = _metodosPorNegocio.value.toMutableMap().apply {
+                this[negocioId] = local.map { it.aModelo() }
+            }
+        }
+    }
+
+    /**
      * Crea un nuevo método en Supabase y lo añade a la caché.
      */
     suspend fun crear(negocioId: String, tipo: TipoMetodoCobro, datoDeCobro: String, nombreDestinatario: String): Result<MetodoDeCobro> {
