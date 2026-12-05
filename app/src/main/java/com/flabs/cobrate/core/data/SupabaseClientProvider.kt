@@ -41,7 +41,9 @@ object SupabaseClientProvider {
                 }
             }
             install(Postgrest)
-            install(Auth)
+            install(Auth) {
+                enableLifecycleCallbacks = false
+            }
             install(Realtime) {
                 heartbeatInterval = 15.seconds
                 reconnectDelay = 7.seconds
