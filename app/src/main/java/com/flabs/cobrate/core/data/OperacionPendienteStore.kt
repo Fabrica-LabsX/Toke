@@ -40,7 +40,8 @@ import java.util.concurrent.ConcurrentHashMap
  */
 enum class EstadoSincronizacion {
     ESPERANDO_RED,
-    ERROR
+    ERROR,
+    PENDIENTE_CUOTA
 }
 
 /**

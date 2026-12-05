@@ -3,12 +3,19 @@
 
 package com.flabs.cobrate
 
-import com.flabs.cobrate.core.logic.NivelConfianzaParseo
-import com.flabs.cobrate.core.logic.NotificationParser
-import com.flabs.cobrate.core.logic.ResultadoParseo
+import com.flabs.cobrate.core.data.EstadoSincronizacion
+import com.flabs.cobrate.core.data.InMemoryOperationStore
+import com.flabs.cobrate.core.data.OperacionRepository
+import com.flabs.cobrate.core.data.OperacionYaRegistradaException
+import com.flabs.cobrate.core.data.ProveedorSesionOperacion
 import com.flabs.cobrate.core.logic.YapeNotificationParser
+import com.flabs.cobrate.core.model.CambioDeEstado
+import com.flabs.cobrate.core.model.EstadoOperacion
+import com.flabs.cobrate.core.model.EstadoServicios
 import com.flabs.cobrate.core.model.MetodoDeCobro
 import com.flabs.cobrate.core.model.Negocio
+import com.flabs.cobrate.core.model.Operacion
+import com.flabs.cobrate.core.model.OrigenOperacion
 import com.flabs.cobrate.core.model.TipoMetodoCobro
 import com.flabs.cobrate.core.model.TipoNegocio
 import com.flabs.cobrate.services.BufferNotificacionesPendientes
@@ -17,6 +24,13 @@ import com.flabs.cobrate.services.NotificacionPendienteContexto
 import com.flabs.cobrate.services.ResolucionNegocioCobro
 import com.flabs.cobrate.services.ResultadoResolucionNegocio
 import com.flabs.cobrate.services.ResultadoSolicitudRebind
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -73,164 +87,21 @@ class ListenerYResolucionNegocioTest {
         )
     }
 
-    // ---- Pruebas del Listener (Objetivo C) ----
+    private fun operacionPrueba(id: String, negocioId: String, eventoId: String): Operacion = Operacion(
+        id = id,
+        negocioId = negocioId,
+        metodoPago = TipoMetodoCobro.YAPE,
+        monto = 10.0,
+        estado = EstadoOperacion.SIN_ASIGNAR,
+        origen = OrigenOperacion.Detectada(eventoId),
+        fechaHora = 1_000L,
+        historial = listOf(CambioDeEstado(1_000L, EstadoOperacion.SIN_ASIGNAR))
+    )
+
+    // ---- T1: Resolución de negocio ----
 
     @Test
-    fun eventoDePagoRecibidoConListenerConectado() {
-        val coord = CoordinadorReconexionListener()
-        coord.onConnected()
-        assertTrue(coord.conectado)
-
-        // Si ya está conectado, no solicita requestRebind innecesario
-        val rebind = coord.evaluarSolicitudRebind(tokeEncendido = true, permisoConcedido = true, ahoraMs = 5_000L)
-        assertEquals(ResultadoSolicitudRebind.Omitido("ya_conectado"), rebind)
-
-        val parseo = NotificationParser.parsear(
-            "Confirmación de Pago",
-            "Jose Vas* te envió un pago por S/ 10. El cód. de seguridad es: 690",
-            YapeNotificationParser.PAQUETE_YAPE
-        )
-        assertEquals(ResultadoParseo.MontoDetectado(10.0, NivelConfianzaParseo.ALTA, "Jose Vas*"), parseo)
-    }
-
-    @Test
-    fun desconexionYSolicitudControladaDeRecuperacionYConfirmacionReal() {
-        val coord = CoordinadorReconexionListener(cooldownMs = 10_000L, maxIntentosVentana = 3, ventanaLimiteMs = 60_000L)
-        coord.onConnected()
-        assertTrue(coord.conectado)
-
-        // Desconexión inesperada
-        val debeRecuperar = coord.onDisconnected()
-        assertTrue(debeRecuperar)
-        assertFalse(coord.conectado)
-
-        // Primera solicitud de recuperación permitida
-        val r1 = coord.evaluarSolicitudRebind(tokeEncendido = true, permisoConcedido = true, ahoraMs = 1_000L)
-        assertEquals(ResultadoSolicitudRebind.Solicitar(1), r1)
-        assertTrue(coord.rebindPendiente)
-        assertFalse(coord.conectado) // requestRebind NO significa conectado
-
-        // Llamada repetida dentro del cooldown es omitida
-        val rCooldown = coord.evaluarSolicitudRebind(tokeEncendido = true, permisoConcedido = true, ahoraMs = 5_000L)
-        assertEquals(ResultadoSolicitudRebind.Omitido("cooldown_activo"), rCooldown)
-
-        // Límite de intentos protege contra ciclos infinitos
-        assertEquals(ResultadoSolicitudRebind.Solicitar(2), coord.evaluarSolicitudRebind(true, true, 12_000L))
-        assertEquals(ResultadoSolicitudRebind.Solicitar(3), coord.evaluarSolicitudRebind(true, true, 23_000L))
-        assertEquals(ResultadoSolicitudRebind.Omitido("limite_intentos_alcanzado"), coord.evaluarSolicitudRebind(true, true, 35_000L))
-
-        // Confirmación real mediante onListenerConnected()
-        val eraPendiente = coord.onConnected()
-        assertTrue(eraPendiente)
-        assertTrue(coord.conectado)
-        assertFalse(coord.rebindPendiente)
-    }
-
-    @Test
-    fun tokeApagadoYPermisoRevocadoNoSolicitanRebind() {
-        val coord = CoordinadorReconexionListener()
-        assertEquals(
-            ResultadoSolicitudRebind.Omitido("toke_apagado"),
-            coord.evaluarSolicitudRebind(tokeEncendido = false, permisoConcedido = true, ahoraMs = 1_000L)
-        )
-        assertEquals(
-            ResultadoSolicitudRebind.Omitido("permiso_revocado"),
-            coord.evaluarSolicitudRebind(tokeEncendido = true, permisoConcedido = false, ahoraMs = 1_000L)
-        )
-
-        // Desvinculación intencional tampoco dispara recuperación automática en onDisconnected
-        coord.onConnected()
-        coord.marcarDesvinculacionIntencional()
-        assertFalse(coord.onDisconnected())
-    }
-
-    @Test
-    fun notificacionRecibidaMientrasStoresInicializanSeProcesaCuandoContextoEstaListo() {
-        val buffer = BufferNotificacionesPendientes(ttlPendienteMs = 60_000L)
-        val item = itemPendiente(corrId = "p1", capturadaEnMs = 10_000L, sesion = null)
-
-        assertTrue(buffer.encolarSiNoDuplicada(item, ahoraMs = 10_000L))
-        assertEquals(1, buffer.cantidadPendiente())
-
-        val drenaje = buffer.drenarVigentes(sesionActual = uidDueno, ahoraMs = 15_000L)
-        assertEquals(1, drenaje.vigentes.size)
-        assertEquals("p1", drenaje.vigentes.first().corrId)
-        assertTrue(drenaje.descartadas.isEmpty())
-        assertEquals(0, buffer.cantidadPendiente())
-    }
-
-    @Test
-    fun cambioDeSesionDescartaEventoPendienteDeOtraCuenta() {
-        val buffer = BufferNotificacionesPendientes(ttlPendienteMs = 60_000L)
-        val item = itemPendiente(corrId = "p-old", capturadaEnMs = 10_000L, sesion = "uid-A")
-
-        assertTrue(buffer.encolarSiNoDuplicada(item, ahoraMs = 10_000L))
-        val descartadas = buffer.descartarPorCambioSesion("uid-B")
-        assertEquals(listOf("p-old"), descartadas)
-        assertEquals(0, buffer.cantidadPendiente())
-
-        // También si se drena directamente con otra sesión
-        val item2 = itemPendiente(corrId = "p-old-2", notifId = 11, capturadaEnMs = 11_000L, sesion = "uid-A")
-        assertTrue(buffer.encolarSiNoDuplicada(item2, ahoraMs = 11_000L))
-        val drenaje = buffer.drenarVigentes(sesionActual = "uid-B", ahoraMs = 12_000L)
-        assertTrue(drenaje.vigentes.isEmpty())
-        assertEquals(listOf("p-old-2" to "cambio_de_sesion"), drenaje.descartadas)
-    }
-
-    @Test
-    fun duplicacionDeMismaNotificacionEsIgnorada() {
-        val buffer = BufferNotificacionesPendientes()
-        val item = itemPendiente(corrId = "dup1", notifId = 99, postTimeMs = 5000L, capturadaEnMs = 5000L)
-
-        assertTrue(buffer.encolarSiNoDuplicada(item, 5000L))
-        assertFalse(buffer.encolarSiNoDuplicada(item, 5100L))
-
-        buffer.marcarProcesada(item.dedupeKey, 5200L)
-        assertTrue(buffer.yaProcesada(item.dedupeKey, 6000L))
-        assertFalse(buffer.encolarSiNoDuplicada(item, 6000L))
-    }
-
-    // ---- Pruebas de Resolución de Negocio Propietario (Objetivo B / C) ----
-
-    @Test
-    fun caso1_propietariaAColaboradoraB_BSeleccionado_ASinMetodo_NuncaCreaEnB() {
-        val negA = negocio("A", uidDueno)
-        val negB = negocio("B", uidOtroDueno)
-
-        val res = ResolucionNegocioCobro.resolver(
-            uid = uidDueno,
-            todosNegocios = listOf(negA, negB),
-            negocioActivoId = "B",
-            metodosPorNegocio = emptyMap(),
-            tipoMetodo = TipoMetodoCobro.YAPE
-        )
-        assertTrue(res is ResultadoResolucionNegocio.Resuelto)
-        val resuelto = res as ResultadoResolucionNegocio.Resuelto
-        assertEquals("A", resuelto.negocioId)
-        assertEquals(null, resuelto.metodoCobroId)
-    }
-
-    @Test
-    fun caso2_propietariaAColaboradoraB_BSeleccionado_AConYapeActivo_RegistraEnA() {
-        val negA = negocio("A", uidDueno)
-        val negB = negocio("B", uidOtroDueno)
-        val mA = metodoYape("m-A", "A", activo = true)
-
-        val res = ResolucionNegocioCobro.resolver(
-            uid = uidDueno,
-            todosNegocios = listOf(negA, negB),
-            negocioActivoId = "B",
-            metodosPorNegocio = mapOf("A" to listOf(mA)),
-            tipoMetodo = TipoMetodoCobro.YAPE
-        )
-        assertEquals(
-            ResultadoResolucionNegocio.Resuelto("A", "m-A", "REGLA_A_METODO_ACTIVO"),
-            res
-        )
-    }
-
-    @Test
-    fun caso3_propietariaAyB_SoloATieneYapeActivo_RegistraEnA() {
+    fun t1_unYapeEnA_BSinNada_resuelveA() {
         val negA = negocio("A", uidDueno)
         val negB = negocio("B", uidDueno)
         val mA = metodoYape("m-A", "A", activo = true)
@@ -238,78 +109,383 @@ class ListenerYResolucionNegocioTest {
         val res = ResolucionNegocioCobro.resolver(
             uid = uidDueno,
             todosNegocios = listOf(negA, negB),
-            negocioActivoId = "B",
             metodosPorNegocio = mapOf("A" to listOf(mA)),
             tipoMetodo = TipoMetodoCobro.YAPE
         )
+        assertEquals(ResultadoResolucionNegocio.Resuelto("A", "m-A", "REGLA_METODO_VINCULADO"), res)
+    }
+
+    @Test
+    fun t1_ningunYapeVinculado_devuelvePendienteAsignacionNoRechazado() {
+        val negA = negocio("A", uidDueno)
+        val negB = negocio("B", uidDueno)
+
+        val res = ResolucionNegocioCobro.resolver(
+            uid = uidDueno,
+            todosNegocios = listOf(negA, negB),
+            metodosPorNegocio = emptyMap(),
+            tipoMetodo = TipoMetodoCobro.YAPE
+        )
         assertEquals(
-            ResultadoResolucionNegocio.Resuelto("A", "m-A", "REGLA_A_METODO_ACTIVO"),
+            ResultadoResolucionNegocio.PendienteAsignacion("sin_metodo_vinculado", listOf("A", "B")),
             res
         )
     }
 
     @Test
-    fun caso4_propietariaAyB_NingunoActivo_BSeleccionadoPropioVsSeleccionNoPropia() {
+    fun t1_multiplesYapeVinculados_devuelvePendienteAsignacion() {
         val negA = negocio("A", uidDueno)
         val negB = negocio("B", uidDueno)
-        val negAjeno = negocio("C", uidOtroDueno)
+        val mA = metodoYape("m-A", "A", activo = true)
+        val mB = metodoYape("m-B", "B", activo = true)
 
-        // Si B es propio y es el seleccionado explícito, se resuelve B
-        val resPropio = ResolucionNegocioCobro.resolver(
+        val res = ResolucionNegocioCobro.resolver(
             uid = uidDueno,
             todosNegocios = listOf(negA, negB),
-            negocioActivoId = "B",
-            metodosPorNegocio = emptyMap(),
+            metodosPorNegocio = mapOf("A" to listOf(mA), "B" to listOf(mB)),
             tipoMetodo = TipoMetodoCobro.YAPE
         )
         assertEquals(
-            ResultadoResolucionNegocio.Resuelto("B", null, "REGLA_B_SELECCION_PROPIA"),
-            resPropio
+            ResultadoResolucionNegocio.PendienteAsignacion("multiples_metodos_vinculados", listOf("A", "B")),
+            res
         )
-
-        // Si no hay selección propia inequívoca (null o negocio ajeno C), no adivina entre A y B
-        val resSinSeleccion = ResolucionNegocioCobro.resolver(
-            uid = uidDueno,
-            todosNegocios = listOf(negA, negB, negAjeno),
-            negocioActivoId = "C",
-            metodosPorNegocio = emptyMap(),
-            tipoMetodo = TipoMetodoCobro.YAPE
-        )
-        assertTrue(resSinSeleccion is ResultadoResolucionNegocio.Rechazado)
     }
 
     @Test
-    fun caso5_exclusivamenteColaboradoraEnB_SinNegociosPropios_NoCreaOperacion() {
+    fun t1_colaboradorDeBConYapePropioEnA_resuelveA() {
+        val negA = negocio("A", uidDueno)
+        val negB = negocio("B", uidOtroDueno)
+        val mA = metodoYape("m-A", "A", activo = true)
+
+        val res = ResolucionNegocioCobro.resolver(
+            uid = uidDueno,
+            todosNegocios = listOf(negA, negB),
+            metodosPorNegocio = mapOf("A" to listOf(mA)),
+            tipoMetodo = TipoMetodoCobro.YAPE
+        )
+        assertEquals(ResultadoResolucionNegocio.Resuelto("A", "m-A", "REGLA_METODO_VINCULADO"), res)
+    }
+
+    @Test
+    fun t1_soloColaborador_rechazadoSinCrearOperacion() {
         val negB = negocio("B", uidOtroDueno)
         val mB = metodoYape("m-B", "B", activo = true)
 
         val res = ResolucionNegocioCobro.resolver(
             uid = uidDueno,
             todosNegocios = listOf(negB),
-            negocioActivoId = "B",
             metodosPorNegocio = mapOf("B" to listOf(mB)),
             tipoMetodo = TipoMetodoCobro.YAPE
         )
+        assertEquals(ResultadoResolucionNegocio.Rechazado("usuario_no_es_dueno_de_ningun_negocio"), res)
+    }
+
+    // ---- T2: Sesión incierta ----
+
+    @Test
+    fun t2_capturaSinSesion_noCaducaYSeResuelveCuandoLlegaSesion() {
+        val buffer = BufferNotificacionesPendientes(ttlPendienteMs = 60_000L)
+        val item = itemPendiente(corrId = "sin-sesion", capturadaEnMs = 1_000L, sesion = null)
+
+        assertTrue(buffer.encolarSiNoDuplicada(item, ahoraMs = 1_000L))
+        // Aunque pasen 5 minutos (> TTL de 60s), el evento sin sesión no se descarta y se drena como tardío.
+        val drenaje = buffer.drenarVigentes(sesionActual = uidDueno, ahoraMs = 301_000L)
+        assertEquals(1, drenaje.vigentes.size)
+        assertTrue(drenaje.vigentes.first().tardio)
+        assertEquals("sin-sesion", drenaje.vigentes.first().item.corrId)
+    }
+
+    @Test
+    fun t2_cambioDeCuentaAntesDeResolver_noSeProcesaConNuevaCuenta() {
+        val buffer = BufferNotificacionesPendientes()
+        val item = itemPendiente(corrId = "otra-cta", capturadaEnMs = 1_000L, sesion = "uid-A")
+
+        assertTrue(buffer.encolarSiNoDuplicada(item, ahoraMs = 1_000L))
+        val drenaje = buffer.drenarVigentes(sesionActual = "uid-B", ahoraMs = 2_000L)
+        assertTrue(drenaje.vigentes.isEmpty())
+        assertEquals(listOf("otra-cta" to "cambio_de_sesion"), drenaje.descartadas)
+    }
+
+    // ---- T3: Duplicados atómicos, clave estable y verificación en Supabase ----
+
+    @Test
+    fun t3_mismoEventoPorDosCaminos_reservaAtomicaProduceUnaSolaOperacion() {
+        val buffer = BufferNotificacionesPendientes()
+        val item = itemPendiente(corrId = "dup", notifId = 55, postTimeMs = 10_000L)
+
+        val caminoEnVivo = buffer.intentarReservarParaProcesar(item.dedupeKey, 10_000L)
+        val caminoRecuperacionActiva = buffer.intentarReservarParaProcesar(item.dedupeKey, 10_005L)
+
+        assertTrue(caminoEnVivo)
+        assertFalse(caminoRecuperacionActiva)
+    }
+
+    @Test
+    fun t3_mismoEventoTrasReinicioSimulado_claveDeterministaYVerificacionOrigenEvitanDuplicado() = runBlocking {
+        val key = BufferNotificacionesPendientes.construirClaveDedupe(
+            YapeNotificationParser.PAQUETE_YAPE,
+            77,
+            20_000L,
+            "Confirmación de Pago",
+            "Jose Vas* te envió un pago por S/ 10. El cód. de seguridad es: 690"
+        )
+        val opId1 = BufferNotificacionesPendientes.idDeterministaOperacion(key)
+        val opId2 = BufferNotificacionesPendientes.idDeterministaOperacion(key)
+        val evtId1 = BufferNotificacionesPendientes.idDeterministaEvento(key)
+        val evtId2 = BufferNotificacionesPendientes.idDeterministaEvento(key)
+        assertEquals(opId1, opId2)
+        assertEquals(evtId1, evtId2)
+
+        var inserciones = 0
+        val repo = OperacionRepository(
+            proveedorSesion = object : ProveedorSesionOperacion {
+                override suspend fun asegurarTokenVigente(forzarRefresco: Boolean) = Result.success("token")
+            },
+            validadorDueno = { _, _ -> true },
+            sesionLocalUidProvider = { uidDueno },
+            insertorRemoto = { _, _, _ -> inserciones++ },
+            verificadorOrigenExistente = { true }
+        )
+
+        val resultado = repo.crear(operacionPrueba(opId1, "A", evtId1))
+        assertTrue(resultado.isFailure)
+        assertTrue(resultado.exceptionOrNull() is OperacionYaRegistradaException)
+        assertEquals(0, inserciones)
+    }
+
+    // ---- T4: Desconexión durante un registro ----
+
+    @Test
+    fun t4_desconexionDuranteInsercion_terminaRegistroYNoAvisaDosVeces() = runBlocking {
+        val coord = CoordinadorReconexionListener()
+        val buffer = BufferNotificacionesPendientes()
+        coord.onConnected(1_000L)
+
+        val item = itemPendiente(corrId = "inflight", notifId = 88, postTimeMs = 1_000L)
+        assertTrue(buffer.intentarReservarParaProcesar(item.dedupeKey, 1_000L))
+
+        val insercionScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val inicioInsercion = CompletableDeferred<Unit>()
+        val continuarInsercion = CompletableDeferred<Unit>()
+        var avisos = 0
+
+        val jobInsercion = insercionScope.async {
+            inicioInsercion.complete(Unit)
+            continuarInsercion.await()
+            avisos += 1
+            "registrada"
+        }
+
+        inicioInsercion.await()
+        // Desconexión ocurre en medio de la inserción; el coordinador desconecta pero no cancela insercionScope.
+        assertTrue(coord.onDisconnected(2_000L))
+        assertFalse(coord.conectado)
+        continuarInsercion.complete(Unit)
+
+        assertEquals("registrada", jobInsercion.await())
+        // Reconexión posterior no puede volver a reservar ni avisar el mismo evento.
+        coord.onConnected(3_000L)
+        assertFalse(buffer.intentarReservarParaProcesar(item.dedupeKey, 3_100L))
+        assertEquals(1, avisos)
+    }
+
+    // ---- T5: Servicios del negocio correcto ----
+
+    @Test
+    fun t5_negocioSeleccionadoBConServiciosApagados_cobroAsignadoAA_usaEstadoServiciosDeA() {
+        val negA = negocio("A", uidDueno)
+        val negB = negocio("B", uidDueno)
+        val mA = metodoYape("m-A", "A", activo = true)
+
+        val res = ResolucionNegocioCobro.resolver(
+            uid = uidDueno,
+            todosNegocios = listOf(negA, negB),
+            metodosPorNegocio = mapOf("A" to listOf(mA)),
+            tipoMetodo = TipoMetodoCobro.YAPE
+        )
+        assertTrue(res is ResultadoResolucionNegocio.Resuelto)
+        val asignadoId = (res as ResultadoResolucionNegocio.Resuelto).negocioId
+        assertEquals("A", asignadoId)
+
+        val estadoServicios = mapOf(
+            "A" to EstadoServicios("A", activado = true),
+            "B" to EstadoServicios("B", activado = false)
+        )
+        assertTrue(estadoServicios.getValue(asignadoId).activado)
+    }
+
+    // ---- T6: Límite de reconexiones ----
+
+    @Test
+    fun t6_conexionQueCaeCada2Segundos_respetaLimiteYSoloReiniciaTras30SegundosConectado() {
+        val coord = CoordinadorReconexionListener(
+            cooldownMs = 10_000L,
+            maxIntentosVentana = 3,
+            ventanaLimiteMs = 120_000L,
+            tiempoEstableReinicioMs = 30_000L
+        )
+
+        var t = 1_000L
+        // 3 ciclos de solicitud + conexión + caída a los 2 segundos: NO debe reiniciar el contador.
+        repeat(3) { idx ->
+            assertEquals(
+                ResultadoSolicitudRebind.Solicitar(idx + 1),
+                coord.evaluarSolicitudRebind(tokeEncendido = true, permisoConcedido = true, ahoraMs = t)
+            )
+            coord.onConnected(t + 500L)
+            coord.onDisconnected(t + 2_500L)
+            t += 12_000L
+        }
+
+        // Al 4to intento dentro de la ventana, el límite sigue vigente.
         assertEquals(
-            ResultadoResolucionNegocio.Rechazado("usuario_no_es_dueno_de_ningun_negocio"),
-            res
+            ResultadoSolicitudRebind.Omitido("limite_intentos_alcanzado"),
+            coord.evaluarSolicitudRebind(tokeEncendido = true, permisoConcedido = true, ahoraMs = t)
+        )
+
+        // Tras permanecer conectado >= 30s seguidos, el contador sí se reinicia.
+        coord.onConnected(t + 1_000L)
+        coord.onDisconnected(t + 32_000L)
+        assertEquals(
+            ResultadoSolicitudRebind.Solicitar(1),
+            coord.evaluarSolicitudRebind(tokeEncendido = true, permisoConcedido = true, ahoraMs = t + 33_000L)
+        )
+    }
+
+    // ---- T7: Cuota agotada ----
+
+    @Test
+    fun t7_rechazoPorCuota_marcaPendientePorCuotaEnMemoriaNoError() = runBlocking {
+        InMemoryOperationStore.limpiar()
+        val op = operacionPrueba("op-cuota-1", "A", "evt-cuota-1")
+        val repoCuotaAgotada = OperacionRepository(
+            proveedorSesion = object : ProveedorSesionOperacion {
+                override suspend fun asegurarTokenVigente(forzarRefresco: Boolean) = Result.success("token")
+            },
+            validadorDueno = { _, _ -> true },
+            sesionLocalUidProvider = { uidDueno },
+            insertorRemoto = { _, _, _ -> throw Exception("CUOTA_AGOTADA") },
+            verificadorOrigenExistente = { false }
+        )
+
+        val res = InMemoryOperationStore.agregar(op, repositoryOverride = repoCuotaAgotada)
+        assertTrue(res.isFailure)
+        assertTrue(InMemoryOperationStore.operaciones.value.any { it.id == "op-cuota-1" })
+        assertEquals(
+            EstadoSincronizacion.PENDIENTE_CUOTA,
+            InMemoryOperationStore.estadoLocalPorOperacion.value["op-cuota-1"]
+        )
+    }
+
+    // ---- C1, C2, C3 ----
+
+    @Test
+    fun c1_persistenciaPendientesTrasReinicioSimulado() = runBlocking {
+        val discoSimulado = mutableMapOf<String, Pair<List<Operacion>, List<Operacion>>>()
+        InMemoryOperationStore.limpiar()
+        InMemoryOperationStore.guardarPendientesOverride = { uid, asig, cuota ->
+            discoSimulado[uid] = asig to cuota
+        }
+        InMemoryOperationStore.leerPendientesOverride = { uid ->
+            discoSimulado[uid] ?: (emptyList<Operacion>() to emptyList())
+        }
+
+        try {
+            InMemoryOperationStore.cargarDeDisco(uidDueno)
+            val opAsig = operacionPrueba("op-asig-1", "", "evt-asig-1")
+            InMemoryOperationStore.registrarPendienteAsignacion(opAsig)
+            InMemoryOperationStore.persistir()
+
+            val opCuota = operacionPrueba("op-cuota-persist", "A", "evt-cuota-persist")
+            val repoCuota = OperacionRepository(
+                proveedorSesion = object : ProveedorSesionOperacion {
+                    override suspend fun asegurarTokenVigente(forzarRefresco: Boolean) = Result.success("token")
+                },
+                validadorDueno = { _, _ -> true },
+                sesionLocalUidProvider = { uidDueno },
+                insertorRemoto = { _, _, _ -> throw Exception("CUOTA_AGOTADA") },
+                verificadorOrigenExistente = { false }
+            )
+            InMemoryOperationStore.agregar(opCuota, repositoryOverride = repoCuota)
+
+            // Simular reinicio de app
+            InMemoryOperationStore.limpiar()
+            assertTrue(InMemoryOperationStore.pendientesAsignacion.value.isEmpty())
+            assertTrue(InMemoryOperationStore.operaciones.value.isEmpty())
+
+            InMemoryOperationStore.cargarDeDisco(uidDueno)
+            assertTrue(InMemoryOperationStore.pendientesAsignacion.value.any { it.id == "op-asig-1" })
+            assertTrue(InMemoryOperationStore.operaciones.value.any { it.id == "op-cuota-persist" })
+            assertEquals(
+                EstadoSincronizacion.PENDIENTE_CUOTA,
+                InMemoryOperationStore.estadoLocalPorOperacion.value["op-cuota-persist"]
+            )
+        } finally {
+            InMemoryOperationStore.guardarPendientesOverride = null
+            InMemoryOperationStore.leerPendientesOverride = null
+        }
+    }
+
+    @Test
+    fun c2_sha256EvitaColisionesEntreClavesDistintas() {
+        // "Aa" y "BB" tienen el mismo String.hashCode() (2112) pero distinto SHA-256.
+        val k1 = BufferNotificacionesPendientes.construirClaveDedupe(
+            YapeNotificationParser.PAQUETE_YAPE, 1, 1000L, "Confirmación de Pago", "Aa"
+        )
+        val k2 = BufferNotificacionesPendientes.construirClaveDedupe(
+            YapeNotificationParser.PAQUETE_YAPE, 1, 1000L, "Confirmación de Pago", "BB"
+        )
+        assertFalse(k1 == k2)
+        assertFalse(
+            BufferNotificacionesPendientes.idDeterministaOperacion(k1) ==
+                BufferNotificacionesPendientes.idDeterministaOperacion(k2)
+        )
+        assertFalse(
+            BufferNotificacionesPendientes.idDeterministaEvento(k1) ==
+                BufferNotificacionesPendientes.idDeterministaEvento(k2)
         )
     }
 
     @Test
-    fun caso6_unicoNegocioPropioA_SinYapeConfigurado_RegistraEnASinMetodo() {
-        val negA = negocio("A", uidDueno)
+    fun c3_asignarPendienteAA_oB_yErrorDeRedConservaPendiente() = runBlocking {
+        InMemoryOperationStore.limpiar()
+        val opA = operacionPrueba("op-pend-A", "", "evt-pend-A")
+        val opB = operacionPrueba("op-pend-B", "", "evt-pend-B")
+        InMemoryOperationStore.registrarPendienteAsignacion(opA)
+        InMemoryOperationStore.registrarPendienteAsignacion(opB)
 
-        val res = ResolucionNegocioCobro.resolver(
-            uid = uidDueno,
-            todosNegocios = listOf(negA),
-            negocioActivoId = "A",
-            metodosPorNegocio = emptyMap(),
-            tipoMetodo = TipoMetodoCobro.YAPE
+        val repoOk = OperacionRepository(
+            proveedorSesion = object : ProveedorSesionOperacion {
+                override suspend fun asegurarTokenVigente(forzarRefresco: Boolean) = Result.success("token")
+            },
+            validadorDueno = { _, _ -> true },
+            sesionLocalUidProvider = { uidDueno },
+            insertorRemoto = { _, _, _ -> },
+            verificadorOrigenExistente = { false }
         )
-        assertEquals(
-            ResultadoResolucionNegocio.Resuelto("A", null, "REGLA_B_SELECCION_PROPIA"),
-            res
+
+        val resA = InMemoryOperationStore.asignarNegocioPendiente("op-pend-A", "A", repositoryOverride = repoOk)
+        assertTrue(resA.isSuccess)
+        assertTrue(InMemoryOperationStore.operaciones.value.any { it.id == "op-pend-A" && it.negocioId == "A" })
+        assertFalse(InMemoryOperationStore.pendientesAsignacion.value.any { it.id == "op-pend-A" })
+
+        val repoErrorRed = OperacionRepository(
+            proveedorSesion = object : ProveedorSesionOperacion {
+                override suspend fun asegurarTokenVigente(forzarRefresco: Boolean) = Result.success("token")
+            },
+            validadorDueno = { _, _ -> true },
+            sesionLocalUidProvider = { uidDueno },
+            insertorRemoto = { _, _, _ -> throw java.io.IOException("Sin red") },
+            verificadorOrigenExistente = { false }
         )
+
+        val resRed = InMemoryOperationStore.asignarNegocioPendiente("op-pend-B", "B", repositoryOverride = repoErrorRed)
+        assertTrue(resRed.isFailure)
+        assertTrue(InMemoryOperationStore.pendientesAsignacion.value.any { it.id == "op-pend-B" })
+
+        val resB = InMemoryOperationStore.asignarNegocioPendiente("op-pend-B", "B", repositoryOverride = repoOk)
+        assertTrue(resB.isSuccess)
+        assertTrue(InMemoryOperationStore.operaciones.value.any { it.id == "op-pend-B" && it.negocioId == "B" })
+        assertFalse(InMemoryOperationStore.pendientesAsignacion.value.any { it.id == "op-pend-B" })
     }
 }

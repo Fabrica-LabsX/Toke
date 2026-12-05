@@ -905,6 +905,12 @@ fun CobrateApp() {
                 )
             }
 
+            composable(Routes.PENDIENTES_ASIGNACION_DUENO) {
+                com.flabs.cobrate.features.operaciones.PendientesAsignacionScreen(
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
             composable(
                 route = "${Routes.DETALLE_OPERACION}/{operacionId}",
                 arguments = listOf(navArgument("operacionId") { type = NavType.StringType })
@@ -967,6 +973,9 @@ fun CobrateApp() {
                 },
                 ItemMas(stringResource(R.string.nombre_mis_qr), TokeIcons.MisQrs) {
                     navController.irADetalle(Routes.METODOS_COBRO_DUENO)
+                },
+                ItemMas("Cobros por asignar", TokeIcons.Recibo) {
+                    navController.irADetalle(Routes.PENDIENTES_ASIGNACION_DUENO)
                 },
                 ItemMas(stringResource(R.string.nombre_aviso_voz), TokeIcons.VolumenAlto) {
                     navController.irADetalle(Routes.VOZ)
@@ -1197,7 +1206,8 @@ private fun InicioScreen(
         onSeleccionarOperacion = { id -> navController.irADetalle("${Routes.DETALLE_OPERACION}/$id") },
         onAbrirPermisos = { navController.irADetalle(Routes.PERMISOS_DUENO) },
         onMisNegocios = { navController.irADetalle(Routes.MIS_NEGOCIOS) },
-        onAbrirMas = onAbrirMas
+        onAbrirMas = onAbrirMas,
+        onPendientesAsignacion = { navController.irADetalle(Routes.PENDIENTES_ASIGNACION_DUENO) }
     )
 }
 
@@ -1218,6 +1228,7 @@ object Routes {
 
     // Dueño
     const val HISTORIAL_DUENO = "historial_dueno"
+    const val PENDIENTES_ASIGNACION_DUENO = "pendientes_asignacion_dueno"
     const val TRABAJADORES_DUENO = "trabajadores_dueno"
     const val METODOS_COBRO_DUENO = "metodos_cobro_dueno"
     const val ESTADISTICAS_DUENO = "estadisticas_dueno"

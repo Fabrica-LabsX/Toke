@@ -56,6 +56,8 @@ import java.util.UUID
 class TokeNotificationListenerService : NotificationListenerService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // Scope independiente de onListenerDisconnected() para no abortar inserciones en curso (T4).
+    private val insercionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var sessionMonitorJob: Job? = null
     private var contextReadyMonitorJob: Job? = null
@@ -73,7 +75,7 @@ class TokeNotificationListenerService : NotificationListenerService() {
         super.onListenerConnected()
         serviceDestroyed = false
 
-        val eraRebindPendiente = coordinadorReconexion.onConnected()
+        val eraRebindPendiente = coordinadorReconexion.onConnected(System.currentTimeMillis())
         LogSeguro.d(
             TAG,
             "LISTENER_CONNECTED pid=${Process.myPid()} t=${marcaTiempo()} pendientes=${bufferPendientes.cantidadPendiente()}"
@@ -167,7 +169,7 @@ class TokeNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
-        val debeRecuperar = coordinadorReconexion.onDisconnected()
+        val debeRecuperar = coordinadorReconexion.onDisconnected(System.currentTimeMillis())
         LogSeguro.w(
             TAG,
             "LISTENER_DISCONNECTED pid=${Process.myPid()} t=${marcaTiempo()} recuperar=$debeRecuperar destroyed=$serviceDestroyed"
@@ -177,8 +179,6 @@ class TokeNotificationListenerService : NotificationListenerService() {
         sessionMonitorJob = null
         contextReadyMonitorJob?.cancel()
         contextReadyMonitorJob = null
-        sessionJob?.cancel()
-        sessionJob = null
 
         if (debeRecuperar && !serviceDestroyed) {
             val appCtx = applicationContext
@@ -205,6 +205,7 @@ class TokeNotificationListenerService : NotificationListenerService() {
         sessionJob?.cancel()
         sessionJob = null
         bufferPendientes.limpiarTodo()
+        insercionScope.cancel()
         serviceScope.cancel()
         OperationNotifier.liberar()
         super.onDestroy()
@@ -265,11 +266,6 @@ class TokeNotificationListenerService : NotificationListenerService() {
             titulo = titulo,
             texto = texto,
         )
-
-        if (bufferPendientes.yaProcesada(dedupeKey, ahoraMs)) {
-            LogSeguro.d(TAG, "NOTIFICATION_DUPLICATE_IGNORED corr=$corrId pkg=$paquete")
-            return
-        }
 
         val item = NotificacionPendienteContexto(
             corrId = corrId,
@@ -333,7 +329,6 @@ class TokeNotificationListenerService : NotificationListenerService() {
                     titulo = titulo,
                     texto = texto,
                 )
-                if (bufferPendientes.yaProcesada(dedupeKey, ahoraMs)) continue
 
                 // Si ya existe en memoria una operación muy reciente del mismo método, evitar duplicar.
                 val tipoMetodo = MapeoAppsMetodoDeCobro.metodoDeCobroPara(paquete)
@@ -342,7 +337,7 @@ class TokeNotificationListenerService : NotificationListenerService() {
                         kotlin.math.abs(op.fechaHora - sbn.postTime) <= VENTANA_DEDUPE_OPERACION_MS
                 }
                 if (yaExisteEnStore) {
-                    bufferPendientes.marcarProcesada(dedupeKey, ahoraMs)
+                    bufferPendientes.intentarReservarParaProcesar(dedupeKey, ahoraMs)
                     continue
                 }
 
@@ -371,10 +366,12 @@ class TokeNotificationListenerService : NotificationListenerService() {
         drenaje.descartadas.forEach { (corrId, motivo) ->
             LogSeguro.d(TAG, "NOTIFICATION_CONTEXT_DISCARDED corr=$corrId motivo=$motivo")
         }
-        drenaje.vigentes.forEach { item ->
+        drenaje.vigentes.forEach { drenada ->
+            val item = drenada.item
+            val etiquetaOrigen = if (drenada.tardio) "pendiente_tardio" else "pendiente"
             LogSeguro.d(
                 TAG,
-                "NOTIFICATION_CONTEXT_READY corr=${item.corrId} origen=pendiente uid=${estadoCtx.uid.take(6)} neg=${estadoCtx.negocioContextoId.take(8)}"
+                "NOTIFICATION_CONTEXT_READY corr=${item.corrId} origen=$etiquetaOrigen uid=${estadoCtx.uid.take(6)} neg=${estadoCtx.negocioContextoId.take(8)}"
             )
             procesarItemConContexto(item, estadoCtx.uid, estadoCtx.negocioContextoId)
         }
@@ -427,25 +424,17 @@ class TokeNotificationListenerService : NotificationListenerService() {
             return
         }
 
-        val activadoServicios = EstadoServiciosStore.estadoDe(negocioContextoId).activado
-        if (!activadoServicios) {
-            LogSeguro.d(
-                TAG,
-                "NOTIFICATION_ABORTED corr=${item.corrId} motivo=servicios_desactivados neg=${negocioContextoId.take(8)}"
-            )
-            return
-        }
-
         val ahoraMs = System.currentTimeMillis()
-        if (!bufferPendientes.yaProcesada(item.dedupeKey, ahoraMs)) {
-            bufferPendientes.marcarProcesada(item.dedupeKey, ahoraMs)
-        } else {
+        if (!bufferPendientes.intentarReservarParaProcesar(item.dedupeKey, ahoraMs)) {
             LogSeguro.d(TAG, "NOTIFICATION_DUPLICATE_IGNORED corr=${item.corrId} pkg=${item.paquete}")
             return
         }
 
+        val eventoIdDeterminista = BufferNotificacionesPendientes.idDeterministaEvento(item.dedupeKey)
+        val operacionIdDeterminista = BufferNotificacionesPendientes.idDeterministaOperacion(item.dedupeKey)
+
         val evento = EventoDeNotificacion(
-            id = UUID.randomUUID().toString(),
+            id = eventoIdDeterminista,
             negocioId = negocioContextoId,
             paqueteOrigen = item.paquete,
             titulo = item.titulo,
@@ -466,6 +455,7 @@ class TokeNotificationListenerService : NotificationListenerService() {
                     procesarPagoConfianzaAlta(
                         corrId = item.corrId,
                         evento = evento,
+                        operacionId = operacionIdDeterminista,
                         monto = resultado.monto,
                         pagadorDetectado = resultado.pagador,
                         paquete = item.paquete,
@@ -479,20 +469,18 @@ class TokeNotificationListenerService : NotificationListenerService() {
         }
     }
 
-    /**
-     * CAPA 6c-3 + Objetivo B: maneja un pago detectado con confianza ALTA desde un paquete
-     * confiable asegurando que el negocio destino pertenezca al dueño autenticado.
-     */
     private fun procesarPagoConfianzaAlta(
         corrId: String,
         evento: EventoDeNotificacion,
+        operacionId: String,
         monto: Double,
         pagadorDetectado: String?,
         paquete: String,
         sesionAlInicio: String
     ) {
         val job = sessionJob ?: Job()
-        serviceScope.launch(job) {
+        // Lanzar sobre insercionScope + job de sesión (no cancelado por onListenerDisconnected) (T4).
+        insercionScope.launch(job) {
             val uid = currentSessionUid ?: CuentaStore.sesionActual.value?.id
             if (uid == null || uid != sesionAlInicio) {
                 LogSeguro.w(
@@ -506,7 +494,6 @@ class TokeNotificationListenerService : NotificationListenerService() {
             val todosNegocios = NegocioStore.negocios.value
             val misNegociosIds = todosNegocios.filter { it.dueñoCuentaId == uid }.map { it.id }
 
-            // Asegurar métodos locales cargados para los negocios propios si el listener arrancó en frío
             for (negId in misNegociosIds) {
                 MetodoDeCobroStore.asegurarCargadoLocal(negId)
             }
@@ -514,13 +501,44 @@ class TokeNotificationListenerService : NotificationListenerService() {
             val resolucion = ResolucionNegocioCobro.resolver(
                 uid = uid,
                 todosNegocios = todosNegocios,
-                negocioActivoId = NegocioStore.negocioActivoId.value,
                 metodosPorNegocio = MetodoDeCobroStore.metodosPorNegocio.value,
                 tipoMetodo = tipoMetodo,
             )
 
+            val ahoraOperacion = System.currentTimeMillis()
+            val pagadorResuelto = pagadorDetectado
+                ?: com.flabs.cobrate.core.logic.PagadorExtractor.extraer(evento.titulo, evento.texto)
+            val snapshotTitulo = evento.titulo.takeIf { it.isNotBlank() } ?: pagadorResuelto
+            val snapshotTexto = evento.texto.ifBlank { evento.datosAdicionales.orEmpty() }.takeIf { it.isNotBlank() }
+            val snapshotApp = evento.paqueteOrigen.takeIf { it.isNotBlank() }
+
             val resuelto = when (resolucion) {
                 is ResultadoResolucionNegocio.Resuelto -> resolucion
+                is ResultadoResolucionNegocio.PendienteAsignacion -> {
+                    LogSeguro.w(
+                        TAG,
+                        "BUSINESS_PENDING_ASSIGNMENT corr=$corrId motivo=${resolucion.motivo} candidatos=${resolucion.negociosCandidatosIds.size}"
+                    )
+                    val opPendiente = Operacion(
+                        id = operacionId,
+                        negocioId = "",
+                        trabajadorAsignadoId = null,
+                        metodoPago = tipoMetodo,
+                        metodoCobroId = null,
+                        monto = monto,
+                        estado = EstadoOperacion.SIN_ASIGNAR,
+                        origen = OrigenOperacion.Detectada(evento.id),
+                        fechaHora = ahoraOperacion,
+                        historial = listOf(CambioDeEstado(ahoraOperacion, EstadoOperacion.SIN_ASIGNAR)),
+                        pagador = pagadorResuelto,
+                        fechaCreacion = ahoraOperacion,
+                        notifSnapshotTitulo = snapshotTitulo,
+                        notifSnapshotTexto = snapshotTexto,
+                        notifSnapshotApp = snapshotApp
+                    )
+                    InMemoryOperationStore.registrarPendienteAsignacion(opPendiente)
+                    return@launch
+                }
                 is ResultadoResolucionNegocio.Rechazado -> {
                     LogSeguro.w(
                         TAG,
@@ -533,7 +551,15 @@ class TokeNotificationListenerService : NotificationListenerService() {
             val negocioIdResuelto = resuelto.negocioId
             val metodoCobroRealId = resuelto.metodoCobroId
 
-            // Regla 7 (Objetivo B): validación final de propiedad antes de construir/guardar la operación
+            // T5: verificar servicios activos sobre el negocio asignado al cobro (no sobre el seleccionado).
+            if (!EstadoServiciosStore.estadoDe(negocioIdResuelto).activado) {
+                LogSeguro.d(
+                    TAG,
+                    "NOTIFICATION_ABORTED corr=$corrId motivo=servicios_desactivados neg=${negocioIdResuelto.take(8)}"
+                )
+                return@launch
+            }
+
             val negocioVerificado = NegocioStore.buscarPorId(negocioIdResuelto)
             if (negocioVerificado == null || negocioVerificado.dueñoCuentaId != uid) {
                 LogSeguro.w(
@@ -545,17 +571,11 @@ class TokeNotificationListenerService : NotificationListenerService() {
 
             LogSeguro.d(
                 TAG,
-                "BUSINESS_RESOLVED corr=$corrId neg=${negocioIdResuelto.take(8)} regla=${resuelto.regla} metodoConfigurado=${metodoCobroRealId != null}"
+                "BUSINESS_RESOLVED corr=$corrId neg=${negocioIdResuelto.take(8)} regla=${resuelto.regla}"
             )
 
-            val ahoraOperacion = System.currentTimeMillis()
-            val pagadorResuelto = pagadorDetectado
-                ?: com.flabs.cobrate.core.logic.PagadorExtractor.extraer(evento.titulo, evento.texto)
-            val snapshotTitulo = evento.titulo.takeIf { it.isNotBlank() } ?: pagadorResuelto
-            val snapshotTexto = evento.texto.ifBlank { evento.datosAdicionales.orEmpty() }.takeIf { it.isNotBlank() }
-            val snapshotApp = evento.paqueteOrigen.takeIf { it.isNotBlank() }
             val operacion = Operacion(
-                id = UUID.randomUUID().toString(),
+                id = operacionId,
                 negocioId = negocioIdResuelto,
                 trabajadorAsignadoId = null,
                 metodoPago = tipoMetodo,
@@ -581,7 +601,6 @@ class TokeNotificationListenerService : NotificationListenerService() {
                 }
             val operacionFinal = AssignmentEngine.asignarSiCorresponde(operacion, trabajadoresActivos)
 
-            // Re-verificar sesión y propiedad inmediatamente antes de crear la operación
             val sesionActual = currentSessionUid ?: CuentaStore.sesionActual.value?.id
             val propietarioActual = NegocioStore.buscarPorId(negocioIdResuelto)?.dueñoCuentaId
             if (sesionActual != sesionAlInicio || propietarioActual != sesionAlInicio) {
@@ -621,27 +640,16 @@ class TokeNotificationListenerService : NotificationListenerService() {
                     }
                 }
                 .onFailure { err ->
-                    LogSeguro.e(
-                        TAG,
-                        "SUPABASE_INSERT_FAILURE corr=$corrId op=${operacionFinal.id.take(8)}",
-                        err
-                    )
+                    if (err is com.flabs.cobrate.core.data.OperacionYaRegistradaException) {
+                        LogSeguro.d(TAG, "SUPABASE_INSERT_DUPLICATE_SKIPPED corr=$corrId op=${operacionFinal.id.take(8)}")
+                    } else {
+                        LogSeguro.e(
+                            TAG,
+                            "SUPABASE_INSERT_FAILURE corr=$corrId op=${operacionFinal.id.take(8)}",
+                            err
+                        )
+                    }
                 }
-
-            // Si el método no estaba configurado o activo en el negocio (Regla B)
-            if (metodoCobroRealId == null && tipoMetodo != null) {
-                LogSeguro.d(
-                    TAG,
-                    "Notificando al Dueño: método $tipoMetodo no configurado/activo en negocio ${negocioIdResuelto.take(8)}."
-                )
-                AndroidNotifier.mostrarMetodoNoConfigurado(
-                    context = this@TokeNotificationListenerService,
-                    tipo = tipoMetodo,
-                    existePeroInactivo = false
-                )
-                val mensaje = "Se detectó un pago por $tipoMetodo, pero no está configurado de forma activa."
-                AlertaStore.crear(mensaje, evento.id, negocioIdResuelto, uid, tipoMetodo)
-            }
         }
     }
 

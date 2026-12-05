@@ -30,6 +30,8 @@ private val Context.operacionesCacheDataStore by preferencesDataStore(name = "op
 internal class OperationLocalStore(private val context: Context) {
 
     private fun keyParaUsuario(uid: String) = stringPreferencesKey("ops_$uid")
+    private fun keyPendientesAsignacion(uid: String) = stringPreferencesKey("ops_pend_asig_$uid")
+    private fun keyPendientesCuota(uid: String) = stringPreferencesKey("ops_pend_cuota_$uid")
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -55,6 +57,33 @@ internal class OperationLocalStore(private val context: Context) {
 
     /** Lee la lista guardada una sola vez (espera finalización). */
     suspend fun leerUnaVez(uid: String): List<Operacion> = operaciones(uid).first()
+
+    suspend fun guardarPendientes(
+        uid: String,
+        pendientesAsignacion: List<Operacion>,
+        pendientesCuota: List<Operacion>,
+    ) {
+        val rawAsig = json.encodeToString(pendientesAsignacion.map { it.aDto() })
+        val rawCuota = json.encodeToString(pendientesCuota.map { it.aDto() })
+        context.operacionesCacheDataStore.edit { prefs ->
+            prefs[keyPendientesAsignacion(uid)] = rawAsig
+            prefs[keyPendientesCuota(uid)] = rawCuota
+        }
+    }
+
+    suspend fun leerPendientesAsignacion(uid: String): List<Operacion> =
+        leerListaPorClave(keyPendientesAsignacion(uid))
+
+    suspend fun leerPendientesCuota(uid: String): List<Operacion> =
+        leerListaPorClave(keyPendientesCuota(uid))
+
+    private suspend fun leerListaPorClave(clave: androidx.datastore.preferences.core.Preferences.Key<String>): List<Operacion> {
+        val prefs = context.operacionesCacheDataStore.data.first()
+        val raw = prefs[clave] ?: return emptyList()
+        return runCatching {
+            json.decodeFromString<List<OperacionLocalDto>>(raw).mapNotNull { it.aModelo() }
+        }.getOrElse { emptyList() }
+    }
     
     /** Borra los datos de un usuario específico. */
     suspend fun borrarParaUsuario(uid: String) {

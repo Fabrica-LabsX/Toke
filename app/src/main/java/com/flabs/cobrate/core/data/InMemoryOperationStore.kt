@@ -39,6 +39,12 @@ object InMemoryOperationStore {
     private val _operaciones = MutableStateFlow<List<Operacion>>(emptyList())
     val operaciones: StateFlow<List<Operacion>> = _operaciones
 
+    private val _estadoLocalPorOperacion = MutableStateFlow<Map<String, EstadoSincronizacion>>(emptyMap())
+    val estadoLocalPorOperacion: StateFlow<Map<String, EstadoSincronizacion>> = _estadoLocalPorOperacion
+
+    private val _pendientesAsignacion = MutableStateFlow<List<Operacion>>(emptyList())
+    val pendientesAsignacion: StateFlow<List<Operacion>> = _pendientesAsignacion
+
     private var currentSessionUid: String? = null
 
     // Mecanismos de Concurrencia por Negocio y Epoch de Sesión
@@ -68,6 +74,8 @@ object InMemoryOperationStore {
     private var localStore: OperationLocalStore? = null
     private val repository = OperacionRepository()
     private var appContext: Context? = null
+    internal var guardarPendientesOverride: (suspend (String, List<Operacion>, List<Operacion>) -> Unit)? = null
+    internal var leerPendientesOverride: (suspend (String) -> Pair<List<Operacion>, List<Operacion>>)? = null
 
     fun init(context: Context) {
         val ctx = context.applicationContext
@@ -91,15 +99,29 @@ object InMemoryOperationStore {
         }
     }
 
-    private suspend fun cargarDeDisco(uid: String) {
+    internal suspend fun cargarDeDisco(uid: String) {
+        currentSessionUid = uid
         val guardadas = localStore?.leerUnaVez(uid) ?: emptyList()
+        val (pendAsig, pendCuota) = leerPendientesOverride?.invoke(uid) ?: Pair(
+            localStore?.leerPendientesAsignacion(uid) ?: emptyList(),
+            localStore?.leerPendientesCuota(uid) ?: emptyList(),
+        )
         if (currentSessionUid != uid) return
+        val combinadas = (guardadas + pendCuota).distinctBy { it.id }
         val actuales = _operaciones.value
         _operaciones.value = if (actuales.isEmpty()) {
-            guardadas
+            combinadas
         } else {
             val idsEnMemoria = actuales.map { it.id }.toSet()
-            actuales + guardadas.filter { it.id !in idsEnMemoria }
+            actuales + combinadas.filter { it.id !in idsEnMemoria }
+        }
+        if (pendCuota.isNotEmpty()) {
+            _estadoLocalPorOperacion.value = _estadoLocalPorOperacion.value +
+                pendCuota.associate { it.id to EstadoSincronizacion.PENDIENTE_CUOTA }
+        }
+        if (pendAsig.isNotEmpty()) {
+            val idsAsig = _pendientesAsignacion.value.map { it.id }.toSet()
+            _pendientesAsignacion.value = _pendientesAsignacion.value + pendAsig.filter { it.id !in idsAsig }
         }
     }
 
@@ -141,25 +163,61 @@ object InMemoryOperationStore {
         }
     }
 
-    suspend fun agregar(operacion: Operacion): Result<Unit> {
+    fun registrarPendienteAsignacion(operacion: Operacion) {
+        if (_pendientesAsignacion.value.any { it.id == operacion.id }) return
+        _pendientesAsignacion.value = _pendientesAsignacion.value + operacion
+        scope.launch { persistir() }
+    }
+
+    internal suspend fun asignarNegocioPendiente(
+        operacionId: String,
+        negocioIdDestino: String,
+        repositoryOverride: OperacionRepositoryContract? = null,
+    ): Result<Unit> {
+        val pendiente = _pendientesAsignacion.value.find { it.id == operacionId }
+            ?: return Result.failure(IllegalArgumentException("Operación pendiente no encontrada"))
+        val asignada = pendiente.copy(negocioId = negocioIdDestino)
+        val resultado = agregar(asignada, repositoryOverride = repositoryOverride)
+        if (resultado.isSuccess) {
+            _pendientesAsignacion.value = _pendientesAsignacion.value.filterNot { it.id == operacionId }
+            persistir()
+        }
+        return resultado
+    }
+
+    internal suspend fun agregar(
+        operacion: Operacion,
+        repositoryOverride: OperacionRepositoryContract? = null
+    ): Result<Unit> {
+        val repo = repositoryOverride ?: repository
         idsEnVuelo.add(operacion.id)
         invalidarReconciliacion(operacion.negocioId)
         try {
-            val result = repository.crear(operacion)
+            val result = repo.crear(operacion)
             if (result.isSuccess) {
                 val creada = result.getOrThrow()
+                _estadoLocalPorOperacion.value = _estadoLocalPorOperacion.value - creada.id
                 aplicarCambioRemotoRealtime(creada)
                 // El servidor ya contó este cobro en la cuota de la cuenta: se vuelve a leer el plan.
-                com.flabs.cobrate.features.planes.PlanStore.refrescar(creada.negocioId, forzar = true)
+                if (repositoryOverride == null) {
+                    com.flabs.cobrate.features.planes.PlanStore.refrescar(creada.negocioId, forzar = true)
+                }
                 return Result.success(Unit)
             }
             
             val error = result.exceptionOrNull()
 
+            if (error is OperacionYaRegistradaException) {
+                return Result.failure(error)
+            }
+
             if (com.flabs.cobrate.features.planes.PlanLogica.esCuotaAgotada(error?.message)) {
-                // Cuota diaria del plan Free agotada: no se guarda para reintentar, el servidor no la va a aceptar hoy.
-                LogSeguro.w("InMemoryOperationStore", "Cobro rechazado: cuota diaria agotada")
-                com.flabs.cobrate.features.planes.PlanStore.marcarCuotaAgotada()
+                LogSeguro.w("InMemoryOperationStore", "Cobro retenido en memoria: pendiente por cuota diaria")
+                _estadoLocalPorOperacion.value = _estadoLocalPorOperacion.value + (operacion.id to EstadoSincronizacion.PENDIENTE_CUOTA)
+                if (_operaciones.value.none { it.id == operacion.id }) {
+                    _operaciones.value = _operaciones.value + operacion
+                }
+                persistir()
                 return Result.failure(error!!)
             }
 
@@ -196,7 +254,7 @@ object InMemoryOperationStore {
                 }
             }
 
-            if (sinRed) {
+            if (sinRed && appContext != null) {
                 return Result.success(Unit)
             }
             
@@ -231,7 +289,7 @@ object InMemoryOperationStore {
         val soloLocalesDelNegocio = operacionLocales.filter { 
             // Solo sobreviven los cobros que aún no llegaron al servidor; los demás ya no existen allá.
             it.negocioId == negocioIdSincronizado && it.id !in idsRemotos &&
-                (it.id in idsOffline || it.id in idsEnVuelo)
+                (it.id in idsOffline || it.id in idsEnVuelo || _estadoLocalPorOperacion.value[it.id] == EstadoSincronizacion.PENDIENTE_CUOTA)
         }
 
         _operaciones.value = deOtrosNegocios + resultadoMerge + soloLocalesDelNegocio
@@ -492,13 +550,19 @@ object InMemoryOperationStore {
         ultimaSincronizacionMsPorNegocio.clear()
         ultimaMarcaPorNegocio.clear()
         _operaciones.value = emptyList()
+        _estadoLocalPorOperacion.value = emptyMap()
+        _pendientesAsignacion.value = emptyList()
         currentSessionUid = null
     }
 
-    private suspend fun persistir() {
+    internal suspend fun persistir() {
         val uid = currentSessionUid ?: return
-        val store = localStore ?: return
         val snapshot = _operaciones.value
+        val pendientesCuota = snapshot.filter { _estadoLocalPorOperacion.value[it.id] == EstadoSincronizacion.PENDIENTE_CUOTA }
+        val pendientesAsig = _pendientesAsignacion.value
+        guardarPendientesOverride?.invoke(uid, pendientesAsig, pendientesCuota)
+        val store = localStore ?: return
         store.guardar(uid, snapshot)
+        store.guardarPendientes(uid, pendientesAsig, pendientesCuota)
     }
 }

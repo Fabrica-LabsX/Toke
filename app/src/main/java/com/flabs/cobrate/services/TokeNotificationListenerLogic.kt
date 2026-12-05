@@ -6,23 +6,20 @@ package com.flabs.cobrate.services
 import com.flabs.cobrate.core.model.MetodoDeCobro
 import com.flabs.cobrate.core.model.Negocio
 import com.flabs.cobrate.core.model.TipoMetodoCobro
+import java.nio.ByteBuffer
+import java.security.MessageDigest
+import java.util.UUID
 
-/**
- * Resultado de evaluar si corresponde solicitar `requestRebind()`.
- */
 internal sealed class ResultadoSolicitudRebind {
     data class Solicitar(val intentoNumero: Int) : ResultadoSolicitudRebind()
     data class Omitido(val motivo: String) : ResultadoSolicitudRebind()
 }
 
-/**
- * Coordinador puro del ciclo de vida y recuperación del `NotificationListenerService`.
- * Evita llamadas repetidas innecesarias a `requestRebind()` y protege contra ciclos infinitos.
- */
 internal class CoordinadorReconexionListener(
     private val cooldownMs: Long = COOLDOWN_REBIND_MS,
     private val maxIntentosVentana: Int = MAX_INTENTOS_VENTANA,
     private val ventanaLimiteMs: Long = VENTANA_LIMITE_MS,
+    private val tiempoEstableReinicioMs: Long = TIEMPO_ESTABLE_REINICIO_MS,
 ) {
     @Volatile
     var conectado: Boolean = false
@@ -39,28 +36,26 @@ internal class CoordinadorReconexionListener(
     private var intentosConsecutivos: Int = 0
     private var ultimoRebindMs: Long = 0L
     private var inicioVentanaMs: Long = 0L
+    private var conectadoDesdeMs: Long = 0L
 
-    /**
-     * Registra la confirmación real de conexión desde `onListenerConnected()`.
-     * Devuelve `true` si existía una solicitud de revinculación pendiente.
-     */
     @Synchronized
-    fun onConnected(): Boolean {
+    fun onConnected(ahoraMs: Long = System.currentTimeMillis()): Boolean {
         val eraRebindPendiente = rebindPendiente
         conectado = true
         desvinculacionIntencional = false
         rebindPendiente = false
-        intentosConsecutivos = 0
+        conectadoDesdeMs = ahoraMs
         return eraRebindPendiente
     }
 
-    /**
-     * Registra la desconexión desde `onListenerDisconnected()`.
-     * Devuelve `true` si la desconexión no fue intencional y corresponde evaluar recuperación.
-     */
     @Synchronized
-    fun onDisconnected(): Boolean {
+    fun onDisconnected(ahoraMs: Long = System.currentTimeMillis()): Boolean {
+        if (conectado && conectadoDesdeMs > 0L && (ahoraMs - conectadoDesdeMs) >= tiempoEstableReinicioMs) {
+            intentosConsecutivos = 0
+            inicioVentanaMs = 0L
+        }
         conectado = false
+        conectadoDesdeMs = 0L
         return !desvinculacionIntencional
     }
 
@@ -68,6 +63,7 @@ internal class CoordinadorReconexionListener(
     fun onDestroy() {
         conectado = false
         rebindPendiente = false
+        conectadoDesdeMs = 0L
     }
 
     @Synchronized
@@ -113,13 +109,10 @@ internal class CoordinadorReconexionListener(
         const val COOLDOWN_REBIND_MS = 10_000L
         const val MAX_INTENTOS_VENTANA = 5
         const val VENTANA_LIMITE_MS = 120_000L
+        const val TIEMPO_ESTABLE_REINICIO_MS = 30_000L
     }
 }
 
-/**
- * Representa una notificación de fuente confiable retenida temporalmente en memoria
- * mientras los Stores terminan de inicializarse.
- */
 internal data class NotificacionPendienteContexto(
     val corrId: String,
     val dedupeKey: String,
@@ -132,16 +125,16 @@ internal data class NotificacionPendienteContexto(
     val sesionAlCapturar: String?,
 )
 
+internal data class NotificacionDrenada(
+    val item: NotificacionPendienteContexto,
+    val tardio: Boolean,
+)
+
 internal data class ResultadoDrenajePendientes(
-    val vigentes: List<NotificacionPendienteContexto>,
+    val vigentes: List<NotificacionDrenada>,
     val descartadas: List<Pair<String, String>>,
 )
 
-/**
- * Buffer acotado en memoria (sin persistencia en disco) para notificaciones recibidas
- * durante la inicialización tardía de Stores, más deduplicación temporal contra
- * reprocesamiento al reconectar.
- */
 internal class BufferNotificacionesPendientes(
     private val maxPendientes: Int = MAX_PENDIENTES,
     private val ttlPendienteMs: Long = TTL_PENDIENTE_MS,
@@ -151,20 +144,17 @@ internal class BufferNotificacionesPendientes(
     private val pendientes = ArrayList<NotificacionPendienteContexto>()
     private val procesadas = LinkedHashMap<String, Long>()
 
+    // Reserva atómica para que evento en vivo y recuperación activa no procesen el mismo cobro.
     @Synchronized
-    fun yaProcesada(dedupeKey: String, ahoraMs: Long): Boolean {
+    fun intentarReservarParaProcesar(dedupeKey: String, ahoraMs: Long): Boolean {
         purgarDedupeExpiradas(ahoraMs)
-        return procesadas.containsKey(dedupeKey)
-    }
-
-    @Synchronized
-    fun marcarProcesada(dedupeKey: String, ahoraMs: Long) {
-        purgarDedupeExpiradas(ahoraMs)
+        if (procesadas.containsKey(dedupeKey)) return false
         procesadas[dedupeKey] = ahoraMs
         while (procesadas.size > maxDedupe) {
             val primero = procesadas.keys.firstOrNull() ?: break
             procesadas.remove(primero)
         }
+        return true
     }
 
     @Synchronized
@@ -175,7 +165,8 @@ internal class BufferNotificacionesPendientes(
         if (pendientes.any { it.dedupeKey == item.dedupeKey }) return false
 
         while (pendientes.size >= maxPendientes) {
-            pendientes.removeAt(0)
+            val idxDescartable = pendientes.indexOfFirst { it.sesionAlCapturar != null }
+            pendientes.removeAt(if (idxDescartable >= 0) idxDescartable else 0)
         }
         pendientes.add(item)
         return true
@@ -186,18 +177,19 @@ internal class BufferNotificacionesPendientes(
         if (pendientes.isEmpty()) {
             return ResultadoDrenajePendientes(emptyList(), emptyList())
         }
-        val vigentes = mutableListOf<NotificacionPendienteContexto>()
+        val vigentes = mutableListOf<NotificacionDrenada>()
         val descartadas = mutableListOf<Pair<String, String>>()
         for (item in pendientes) {
+            val esTardio = (ahoraMs - item.capturadaEnMs) > ttlPendienteMs
             when {
-                (ahoraMs - item.capturadaEnMs) > ttlPendienteMs -> {
-                    descartadas.add(item.corrId to "caducada")
+                item.sesionAlCapturar == null -> {
+                    vigentes.add(NotificacionDrenada(item, tardio = esTardio))
                 }
-                item.sesionAlCapturar != null && item.sesionAlCapturar != sesionActual -> {
+                item.sesionAlCapturar != sesionActual -> {
                     descartadas.add(item.corrId to "cambio_de_sesion")
                 }
                 else -> {
-                    vigentes.add(item)
+                    vigentes.add(NotificacionDrenada(item, tardio = esTardio))
                 }
             }
         }
@@ -231,7 +223,7 @@ internal class BufferNotificacionesPendientes(
     fun cantidadPendiente(): Int = pendientes.size
 
     private fun purgarPendientesExpiradas(ahoraMs: Long) {
-        pendientes.removeAll { (ahoraMs - it.capturadaEnMs) > ttlPendienteMs }
+        pendientes.removeAll { it.sesionAlCapturar != null && (ahoraMs - it.capturadaEnMs) > ttlPendienteMs }
     }
 
     private fun purgarDedupeExpiradas(ahoraMs: Long) {
@@ -257,35 +249,47 @@ internal class BufferNotificacionesPendientes(
             titulo: String,
             texto: String,
         ): String {
-            val firmaContenido = "${titulo.trim()}|${texto.trim()}".hashCode()
+            val firmaContenido = sha256Bytes("${titulo.trim()}|${texto.trim()}")
+                .joinToString("") { "%02x".format(it) }
             return "$paquete|$notifId|$postTimeMs|$firmaContenido"
+        }
+
+        fun idDeterministaEvento(dedupeKey: String): String =
+            uuidDesdeSha256("evt:$dedupeKey")
+
+        fun idDeterministaOperacion(dedupeKey: String): String =
+            uuidDesdeSha256("op:$dedupeKey")
+
+        private fun sha256Bytes(entrada: String): ByteArray =
+            MessageDigest.getInstance("SHA-256").digest(entrada.toByteArray(Charsets.UTF_8))
+
+        private fun uuidDesdeSha256(entrada: String): String {
+            val hash128 = sha256Bytes(entrada).copyOf(16)
+            val buffer = ByteBuffer.wrap(hash128)
+            return UUID(buffer.long, buffer.long).toString()
         }
     }
 }
 
-/**
- * Resultado de la resolución segura del negocio propietario para un cobro detectado.
- */
 internal sealed class ResultadoResolucionNegocio {
     data class Resuelto(
         val negocioId: String,
-        val metodoCobroId: String?,
+        val metodoCobroId: String,
         val regla: String,
+    ) : ResultadoResolucionNegocio()
+
+    data class PendienteAsignacion(
+        val motivo: String,
+        val negociosCandidatosIds: List<String>,
     ) : ResultadoResolucionNegocio()
 
     data class Rechazado(val motivo: String) : ResultadoResolucionNegocio()
 }
 
-/**
- * Resuelve de forma pura y determinista el negocio propietario destino de un cobro detectado.
- * Garantiza que nunca se seleccione un negocio cuya propiedad (`dueñoCuentaId`) no corresponda
- * al `uid` autenticado.
- */
 internal object ResolucionNegocioCobro {
     fun resolver(
         uid: String?,
         todosNegocios: List<Negocio>,
-        negocioActivoId: String?,
         metodosPorNegocio: Map<String, List<MetodoDeCobro>>,
         tipoMetodo: TipoMetodoCobro?,
     ): ResultadoResolucionNegocio {
@@ -307,51 +311,27 @@ internal object ResolucionNegocioCobro {
             if (m != null) neg to m else null
         }
 
-        val candidato = when {
+        return when {
             negociosConMetodoActivo.size == 1 -> {
                 val (neg, m) = negociosConMetodoActivo.first()
-                ResultadoResolucionNegocio.Resuelto(neg.id, m.id, "REGLA_A_METODO_ACTIVO")
+                if (neg.dueñoCuentaId != uid) {
+                    ResultadoResolucionNegocio.Rechazado("validacion_final_propiedad_fallida")
+                } else {
+                    ResultadoResolucionNegocio.Resuelto(neg.id, m.id, "REGLA_METODO_VINCULADO")
+                }
             }
             negociosConMetodoActivo.size > 1 -> {
-                ResultadoResolucionNegocio.Rechazado("violacion_billetera_unica_multiple_activo")
+                ResultadoResolucionNegocio.PendienteAsignacion(
+                    motivo = "multiples_metodos_vinculados",
+                    negociosCandidatosIds = negociosConMetodoActivo.map { it.first.id }
+                )
             }
             else -> {
-                val seleccionadoPropio = negocioActivoId?.let { id ->
-                    todosMisNegocios.find { it.id == id }
-                }
-                when {
-                    seleccionadoPropio != null -> {
-                        ResultadoResolucionNegocio.Resuelto(
-                            negocioId = seleccionadoPropio.id,
-                            metodoCobroId = null,
-                            regla = "REGLA_B_SELECCION_PROPIA"
-                        )
-                    }
-                    todosMisNegocios.size == 1 -> {
-                        ResultadoResolucionNegocio.Resuelto(
-                            negocioId = todosMisNegocios.first().id,
-                            metodoCobroId = null,
-                            regla = "REGLA_B_UNICO_PROPIO"
-                        )
-                    }
-                    else -> {
-                        val motivo = if (negocioActivoId != null) {
-                            "negocio_seleccionado_ajeno_con_multiples_propios"
-                        } else {
-                            "sin_seleccion_propia_inequivoca_con_multiples_propios"
-                        }
-                        ResultadoResolucionNegocio.Rechazado(motivo)
-                    }
-                }
+                ResultadoResolucionNegocio.PendienteAsignacion(
+                    motivo = "sin_metodo_vinculado",
+                    negociosCandidatosIds = todosMisNegocios.map { it.id }
+                )
             }
         }
-
-        if (candidato is ResultadoResolucionNegocio.Resuelto) {
-            val esPropio = todosMisNegocios.any { it.id == candidato.negocioId && it.dueñoCuentaId == uid }
-            if (!esPropio) {
-                return ResultadoResolucionNegocio.Rechazado("validacion_final_propiedad_fallida")
-            }
-        }
-        return candidato
     }
 }

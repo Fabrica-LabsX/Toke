@@ -52,6 +52,10 @@ internal class SesionSupabaseNoDisponibleException(
     message: String
 ) : Exception(message)
 
+internal class OperacionYaRegistradaException(
+    val origenEventoId: String
+) : Exception("Operación ya registrada para origen $origenEventoId")
+
 /**
  * Abstracción mínima sobre la sesión de Supabase Auth para validar/refrescar el JWT antes de insertar
  * operaciones y permitir pruebas unitarias deterministas sin red.
@@ -178,7 +182,8 @@ internal open class OperacionRepository(
     private val sesionLocalUidProvider: () -> String? = { CuentaStore.sesionActual.value?.id },
     private val insertorRemoto: (suspend (OperacionDto, List<CambioDeEstadoDto>, String) -> Unit)? = null,
     private val lectorOperacionPorId: (suspend (String) -> OperacionDto?)? = null,
-    private val lectorHistorialPorOperacionId: (suspend (String) -> List<CambioDeEstadoDto>)? = null
+    private val lectorHistorialPorOperacionId: (suspend (String) -> List<CambioDeEstadoDto>)? = null,
+    private val verificadorOrigenExistente: (suspend (String) -> Boolean)? = null
 ) : OperacionRepositoryContract {
 
     private val postgrest by lazy { SupabaseClientProvider.supabase.postgrest }
@@ -203,6 +208,12 @@ internal open class OperacionRepository(
         val ahora = System.currentTimeMillis()
         val dto = operacion.toDto(fechaCreacion = ahora)
         val historialDtos = operacion.historial.map { it.toDto(operacion.id) }
+
+        val origenId = dto.origenEventoId?.takeIf { it.isNotBlank() }
+        if (origenId != null && existePorOrigen(origenId)) {
+            LogSeguro.d(TAG, "endpoint=/rest/v1/operaciones resultado=duplicado_por_origen id=${operacion.id.take(8)}")
+            throw OperacionYaRegistradaException(origenId)
+        }
 
         try {
             ejecutarInsercionIdempotente(dto, historialDtos, tokenInicial)
@@ -239,6 +250,24 @@ internal open class OperacionRepository(
 
         operacion
     }
+
+    private suspend fun existePorOrigen(origenEventoId: String): Boolean {
+        if (verificadorOrigenExistente != null) {
+            return verificadorOrigenExistente.invoke(origenEventoId)
+        }
+        return runCatching {
+            val filas = postgrest.from("operaciones")
+                .select(Columns.list("id")) {
+                    filter { eq("origen_evento_id", origenEventoId) }
+                    limit(1)
+                }
+                .decodeList<IdSoloDto>()
+            filas.isNotEmpty()
+        }.getOrDefault(false)
+    }
+
+    @Serializable
+    private data class IdSoloDto(@SerialName("id") val id: String)
 
     private suspend fun ejecutarInsercionIdempotente(
         dto: OperacionDto,

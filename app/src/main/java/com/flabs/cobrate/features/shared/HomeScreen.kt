@@ -139,6 +139,7 @@ fun HomeScreen(
     onAbrirPermisos: () -> Unit = {},
     onMisNegocios: () -> Unit = {},
     onAbrirMas: () -> Unit = {},
+    onPendientesAsignacion: () -> Unit = {},
 ) {
     HomeScreenContent(
         negocio = negocio,
@@ -159,6 +160,7 @@ fun HomeScreen(
         onAbrirPermisos = onAbrirPermisos,
         onMisNegocios = onMisNegocios,
         onAbrirMas = onAbrirMas,
+        onPendientesAsignacion = onPendientesAsignacion,
     )
 }
 
@@ -183,8 +185,10 @@ private fun HomeScreenContent(
     onAbrirPermisos: () -> Unit = {},
     onMisNegocios: () -> Unit = {},
     onAbrirMas: () -> Unit = {},
+    onPendientesAsignacion: () -> Unit = {},
 ) {
     val operaciones by InMemoryOperationStore.operaciones.collectAsState()
+    val pendientesAsignacion by InMemoryOperationStore.pendientesAsignacion.collectAsState()
     val alertas by AlertaStore.alertas.collectAsState()
     val sesionActual by CuentaStore.sesionActual.collectAsState()
     val trabajadoresReales by businessViewModel.trabajadoresReales.collectAsState()
@@ -606,6 +610,48 @@ private fun HomeScreenContent(
                                         pendientes = pendientes,
                                         onClick = onAccionReclamar,
                                     )
+                                }
+                            }
+
+                            if (pendientesAsignacion.isNotEmpty()) {
+                                item {
+                                    val paleta = tokePaleta()
+                                    Surface(
+                                        onClick = onPendientesAsignacion,
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = paleta.ambar,
+                                        border = BorderStroke(1.dp, paleta.borde),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Cobros por asignar",
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 14.sp,
+                                                    color = paleta.ambarTexto,
+                                                    maxLines = 1,
+                                                )
+                                                Text(
+                                                    text = "Elige a qué negocio pertenecen",
+                                                    fontSize = 12.sp,
+                                                    color = paleta.textoSecundario,
+                                                )
+                                            }
+                                            Text(
+                                                text = "${pendientesAsignacion.size}",
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 16.sp,
+                                                color = paleta.ambarTexto,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
