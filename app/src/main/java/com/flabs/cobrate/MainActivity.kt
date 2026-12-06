@@ -192,6 +192,7 @@ class MainActivity : ComponentActivity() {
 
         // Comprobación de versión en segundo plano; si ya se sabe que esta versión no es compatible, se bloquea de inmediato.
         com.flabs.cobrate.features.actualizacion.ActualizacionStore.iniciar(applicationContext)
+        com.flabs.cobrate.features.mantenimiento.MantenimientoStore.iniciar(applicationContext)
 
         setContent {
             val themeMode by PreferenciasAppStore.themeMode.collectAsState()
@@ -201,8 +202,23 @@ class MainActivity : ComponentActivity() {
                 val omitida by com.flabs.cobrate.features.actualizacion.ActualizacionStore.opcionalDescartada.collectAsState()
                 val obligatoria = actualizacion as? com.flabs.cobrate.features.actualizacion.EstadoActualizacion.Obligatoria
                 val opcional = actualizacion as? com.flabs.cobrate.features.actualizacion.EstadoActualizacion.Opcional
-                LaunchedEffect(obligatoria != null) {
-                    if (obligatoria != null) com.flabs.cobrate.core.logic.FeedbackManager.setLoading(false)
+                val estadoServicio by com.flabs.cobrate.features.mantenimiento.MantenimientoStore.estado.collectAsState()
+                val modoServicio by com.flabs.cobrate.features.mantenimiento.MantenimientoStore.modoActual.collectAsState()
+                val desfaseServicioMs by com.flabs.cobrate.features.mantenimiento.MantenimientoStore.desfaseRelojMs.collectAsState()
+                val avisoDescartadoClave by com.flabs.cobrate.features.mantenimiento.MantenimientoStore.avisoDescartadoClave.collectAsState()
+                val dialogoMostradoClave by com.flabs.cobrate.features.mantenimiento.MantenimientoStore.dialogoMostradoClave.collectAsState()
+                val dialogo5MinMostrado by com.flabs.cobrate.features.mantenimiento.MantenimientoStore.dialogo5MinMostrado.collectAsState()
+                val enMantenimiento = modoServicio == com.flabs.cobrate.features.mantenimiento.ModoServicio.MANTENIMIENTO
+                var ahoraAvisoMs by remember { mutableStateOf(System.currentTimeMillis()) }
+                LaunchedEffect(modoServicio, estadoServicio.inicioProgramado, desfaseServicioMs) {
+                    if (modoServicio != com.flabs.cobrate.features.mantenimiento.ModoServicio.AVISO) return@LaunchedEffect
+                    while (true) {
+                        ahoraAvisoMs = System.currentTimeMillis()
+                        kotlinx.coroutines.delay(5_000L)
+                    }
+                }
+                LaunchedEffect(obligatoria != null, enMantenimiento) {
+                    if (obligatoria != null || enMantenimiento) com.flabs.cobrate.core.logic.FeedbackManager.setLoading(false)
                 }
                 Box {
                     // Versión no compatible: la pantalla de actualización reemplaza TODA la app (no se compone
@@ -214,14 +230,58 @@ class MainActivity : ComponentActivity() {
                             onDespues = {},
                             onSalir = { finishAffinity() },
                         )
+                    } else if (enMantenimiento) {
+                        com.flabs.cobrate.features.mantenimiento.MantenimientoPantalla(
+                            estado = estadoServicio,
+                            onReintentar = { com.flabs.cobrate.features.mantenimiento.MantenimientoStore.consultarAhora() },
+                            onSalir = { finishAffinity() },
+                        )
                     } else {
-                        CobrateApp()
+                        val segundosParaInicio = com.flabs.cobrate.features.mantenimiento.MantenimientoLogica.segundosRestantes(
+                            objetivoIso = estadoServicio.inicioProgramado,
+                            ahoraLocalMs = ahoraAvisoMs,
+                            desfaseRelojMs = desfaseServicioMs,
+                        )
+                        val tipoDialogoAviso = com.flabs.cobrate.features.mantenimiento.MantenimientoLogica.decidirDialogoAviso(
+                            modo = modoServicio,
+                            actualizadoEn = estadoServicio.actualizadoEn,
+                            claveMostrada = dialogoMostradoClave,
+                            recordatorio5MinMostrado = dialogo5MinMostrado,
+                            segundosParaInicio = segundosParaInicio,
+                        )
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            if (com.flabs.cobrate.features.mantenimiento.MantenimientoLogica.debeMostrarAviso(
+                                    modo = modoServicio,
+                                    actualizadoEn = estadoServicio.actualizadoEn,
+                                    descartadoClave = avisoDescartadoClave,
+                                )
+                            ) {
+                                com.flabs.cobrate.features.mantenimiento.AvisoMantenimientoBanner(
+                                    estado = estadoServicio,
+                                    desfaseRelojMs = desfaseServicioMs,
+                                    onCerrar = { com.flabs.cobrate.features.mantenimiento.MantenimientoStore.descartarAviso() },
+                                )
+                            }
+                            Box(modifier = Modifier.weight(1f)) {
+                                CobrateApp()
+                            }
+                        }
                         if (opcional != null && !omitida) {
                             com.flabs.cobrate.features.actualizacion.ActualizacionPantalla(
                                 manifiesto = opcional.manifiesto,
                                 obligatoria = false,
                                 onDespues = { com.flabs.cobrate.features.actualizacion.ActualizacionStore.descartarOpcional() },
                                 onSalir = {},
+                            )
+                        } else if (tipoDialogoAviso != com.flabs.cobrate.features.mantenimiento.MantenimientoLogica.TipoDialogoAviso.NINGUNO) {
+                            com.flabs.cobrate.features.mantenimiento.AvisoMantenimientoDialogo(
+                                estado = estadoServicio,
+                                onEntendido = {
+                                    com.flabs.cobrate.features.mantenimiento.MantenimientoStore.marcarDialogoAvisoMostrado(
+                                        tipo = tipoDialogoAviso,
+                                        segundosParaInicio = segundosParaInicio,
+                                    )
+                                },
                             )
                         }
                     }

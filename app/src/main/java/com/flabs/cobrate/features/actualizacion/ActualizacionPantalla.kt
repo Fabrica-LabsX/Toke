@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -132,6 +133,12 @@ fun ActualizacionPantalla(
                 color = paleta.textoSecundario,
             )
             TarjetaVersiones(paleta, instalada, manifiesto)
+            val lineasNovedades = remember(manifiesto.releaseNotes) {
+                limpiarLineasNovedades(manifiesto.releaseNotes)
+            }
+            if (lineasNovedades.isNotEmpty()) {
+                TarjetaNovedades(paleta, lineasNovedades)
+            }
             when (val f = fase) {
                 is FaseDescarga.Descargando -> TarjetaProgreso(paleta, f.p)
                 is FaseDescarga.Error -> Aviso(paleta, stringResource(textoError(f.motivo)), error = true)
@@ -141,10 +148,6 @@ fun ActualizacionPantalla(
             }
             if (necesitaPermiso) {
                 Aviso(paleta, stringResource(R.string.actualizacion_permiso_explicacion), error = false)
-            }
-            val notas = manifiesto.releaseNotes?.trim()?.takeIf { it.isNotEmpty() }
-            if (notas != null) {
-                TarjetaNovedades(paleta, notas)
             }
         }
 
@@ -177,12 +180,41 @@ private fun textoError(m: MotivoFallo): Int = when (m) {
     MotivoFallo.ALMACENAMIENTO -> R.string.actualizacion_error_espacio
 }
 
+internal fun limpiarLineasNovedades(releaseNotes: String?): List<String> =
+    releaseNotes.orEmpty()
+        .lines()
+        .mapNotNull { linea ->
+            val limpia = linea.trim()
+                .removePrefix("-")
+                .removePrefix("•")
+                .removePrefix("*")
+                .trim()
+            limpia.takeIf { it.isNotEmpty() }
+        }
+
 @Composable
-private fun TarjetaNovedades(paleta: TokePaleta, notas: String) {
+private fun TarjetaNovedades(paleta: TokePaleta, lineas: List<String>) {
     Surface(shape = RoundedCornerShape(16.dp), color = paleta.tarjeta, border = BorderStroke(1.dp, paleta.borde)) {
         Column(modifier = Modifier.fillMaxWidth().padding(TokeMedidas.PaddingTarjeta), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Novedades", style = estilo(FontWeight.Bold, 15), color = paleta.textoPrincipal)
-            Text(notas, style = estilo(FontWeight.Medium, 14), color = paleta.textoSecundario)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                lineas.forEach { texto ->
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "-",
+                            modifier = Modifier.width(14.dp),
+                            style = estilo(FontWeight.Medium, 14),
+                            color = paleta.textoSecundario,
+                        )
+                        Text(
+                            text = texto,
+                            modifier = Modifier.weight(1f),
+                            style = estilo(FontWeight.Medium, 14),
+                            color = paleta.textoSecundario,
+                        )
+                    }
+                }
+            }
         }
     }
 }
