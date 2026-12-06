@@ -66,7 +66,8 @@ internal class ConfiguracionDeVozLocalStore(private val context: Context) {
         val vibrarAlAnunciar: Boolean = true,
         val efectoSonidoActivado: Boolean = false,
         val efectoSonidoId: String? = null,
-        val escucharMisCobros: Boolean = false
+        val escucharMisCobros: Boolean = false,
+        val activadaPorNegocio: Map<String, Boolean> = emptyMap(),
     )
 }
 
@@ -81,7 +82,8 @@ private fun ConfiguracionDeVoz.aDto(): ConfiguracionDeVozLocalStore.Configuracio
         vibrarAlAnunciar = vibrarAlAnunciar,
         efectoSonidoActivado = efectoSonidoActivado,
         efectoSonidoId = efectoSonidoId,
-        escucharMisCobros = escucharMisCobros
+        escucharMisCobros = escucharMisCobros,
+        activadaPorNegocio = activadaPorNegocio,
     )
 
 internal fun ConfiguracionDeVozLocalStore.ConfiguracionDeVozDto.aModelo(): ConfiguracionDeVoz =
@@ -93,5 +95,6 @@ internal fun ConfiguracionDeVozLocalStore.ConfiguracionDeVozDto.aModelo(): Confi
         vibrarAlAnunciar = vibrarAlAnunciar,
         efectoSonidoActivado = efectoSonidoActivado,
         efectoSonidoId = efectoSonidoId,
-        escucharMisCobros = escucharMisCobros
+        escucharMisCobros = escucharMisCobros,
+        activadaPorNegocio = activadaPorNegocio,
     )

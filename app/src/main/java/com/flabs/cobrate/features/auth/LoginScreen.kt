@@ -37,8 +37,12 @@ import com.flabs.cobrate.features.acceso.TituloAcceso
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.dp
+import com.flabs.cobrate.ui.theme.TokeMedidas
 import com.flabs.cobrate.ui.theme.tokePaleta
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
@@ -47,8 +51,12 @@ import kotlinx.coroutines.withTimeout
 private const val LOGIN_WATCHDOG_MS = 15_000L
 
 @Composable
-private fun Titulo(paleta: com.flabs.cobrate.ui.theme.TokePaleta, titulo: String, subtitulo: String? = null) =
-    TituloAcceso(paleta, titulo, subtitulo, centrado = true)
+private fun Titulo(
+    paleta: com.flabs.cobrate.ui.theme.TokePaleta,
+    titulo: String,
+    subtitulo: String? = null,
+    compacto: Boolean = false,
+) = TituloAcceso(paleta, titulo, subtitulo, centrado = true, compacto = compacto)
 
 private enum class ModoAuth {
     LOGIN,
@@ -165,13 +173,35 @@ fun LoginScreen(
 
     BackHandler(onBack = handleVolver)
 
-    AccesoFondo(paleta = paleta) {
-        BotonAtras(paleta, handleVolver)
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            if (modoAuth == ModoAuth.REGISTRO_PASOS) {
-                // Crear cuenta tiene su propio icono: una persona con "+" sobre la loseta verde de la marca.
-                com.flabs.cobrate.features.acceso.IconoAccesoAnimado(paleta, com.flabs.cobrate.components.TokeIcons.PersonaAgregarBlanca, tamano = 76)
-            } else {
+    val esRegistro = modoAuth == ModoAuth.REGISTRO_PASOS
+    val altoPantallaDp = LocalConfiguration.current.screenHeightDp
+    val registroCompacto = esRegistro && altoPantallaDp < 680
+
+    AccesoFondo(
+        paleta = paleta,
+        esDesplazable = !esRegistro,
+        espaciadoFijo = if (registroCompacto) 5.dp else 6.dp,
+        paddingHorizontalFijo = 20.dp,
+        paddingVerticalFijo = if (registroCompacto) 8.dp else 10.dp,
+    ) {
+        if (esRegistro) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                BotonAtras(paleta, handleVolver)
+            }
+            if (!registroCompacto) {
+                Spacer(modifier = Modifier.weight(0.55f))
+            }
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                com.flabs.cobrate.features.acceso.IconoAccesoAnimado(
+                    paleta = paleta,
+                    icono = com.flabs.cobrate.components.TokeIcons.PersonaAgregarBlanca,
+                    tamano = if (registroCompacto) 56 else 76,
+                    factorHalo = if (registroCompacto) 1.25f else 1.25f,
+                )
+            }
+        } else {
+            BotonAtras(paleta, handleVolver)
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 LogoTokeSuave(paleta, tamano = 96, descripcion = stringResource(R.string.app_name))
             }
         }
@@ -305,10 +335,12 @@ fun LoginScreen(
 
             // ---- MODO 5: REGISTRO EN 2 PASOS ----
             ModoAuth.REGISTRO_PASOS -> {
+                val alturaBotonRegistro = if (registroCompacto) 46.dp else TokeMedidas.BotonAltura
                 Titulo(
                     paleta,
                     "Crea tu cuenta",
                     if (pasoRegistro <= 1) "Paso 1 de 2 · Tus datos" else "Paso 2 de 2 · Confirma tu correo",
+                    compacto = registroCompacto,
                 )
                 if (pasoRegistro <= 1) {
                     FormRegistroDatos(
@@ -317,6 +349,9 @@ fun LoginScreen(
                         onNombre = { nombreRegistro = it },
                         email = email,
                         onEmail = { email = it },
+                        compacto = registroCompacto,
+                        alturaBoton = alturaBotonRegistro,
+                        pesoEspaciador = 0.55f,
                         onContinuar = {
                             val errorNombre = AccesoLogica.errorNombreUsuario(nombreRegistro)
                             if (errorNombre != null) {
@@ -327,7 +362,9 @@ fun LoginScreen(
                                 ejecutarConWatchdog(mensaje = "Enviando código de confirmación...") {
                                     val res = authViewModel.solicitarOtpRegistro(email)
                                     res.onSuccess {
-                                        FeedbackManager.showSuccess("Código enviado a $email")
+                                        FeedbackManager.showSuccess(
+                                            "Si el correo está disponible o ya tiene una cuenta pendiente, te enviamos un correo de confirmación."
+                                        )
                                         codigoRegistroVerificado = false
                                         pasoRegistro = 2
                                     }.onFailure { err -> FeedbackManager.showError(err) }
@@ -348,6 +385,9 @@ fun LoginScreen(
                         onPassword = { passwordRegistro = it },
                         confirmacion = confirmarPasswordRegistro,
                         onConfirmacion = { confirmarPasswordRegistro = it },
+                        compacto = registroCompacto,
+                        alturaBoton = alturaBotonRegistro,
+                        pesoEspaciador = 0.55f,
                         onCompletar = {
                             val error = AccesoLogica.errorPasswords(passwordRegistro, confirmarPasswordRegistro)
                             if (otpTokenRegistro.isBlank()) {
@@ -386,16 +426,22 @@ fun LoginScreen(
                         },
                     )
                 }
-                EnlaceAcceso(paleta, "¿Ya tienes cuenta? Inicia sesión", onClick = {
-                    modoAuth = ModoAuth.LOGIN
-                })
+                EnlaceAcceso(
+                    paleta = paleta,
+                    texto = "¿Ya tienes cuenta? Inicia sesión",
+                    onClick = { modoAuth = ModoAuth.LOGIN },
+                    compacto = registroCompacto,
+                )
             }
         }
-        if (modoAuth == ModoAuth.LOGIN || modoAuth == ModoAuth.REGISTRO_PASOS) {
+        if (modoAuth == ModoAuth.LOGIN) {
             Spacer(modifier = Modifier.weight(1f))
             com.flabs.cobrate.features.acceso.AvisoTerminos(paleta)
+        } else if (esRegistro) {
+            Spacer(modifier = Modifier.weight(0.18f))
+            com.flabs.cobrate.features.acceso.AvisoTerminos(paleta)
         }
-        EspacioAcceso(8)
+        if (!esRegistro) EspacioAcceso(8)
     }
 
     if (mostrarDialogoConfirmarCierreOtrasSesiones) {

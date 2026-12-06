@@ -81,34 +81,73 @@ object ReportesLogica {
         return ResumenPeriodo(total, n, if (n == 0) 0.0 else total / n)
     }
 
-    /** Filas de la hoja de Excel: encabezado y un cobro por fila. [nombres] traduce el id del trabajador a su nombre. */
+    /**
+     * Filas de la hoja de Excel en formato matriz:
+     * - Columna izquierda: Fecha (dd/MM/yyyy)
+     * - Columnas centrales: una columna por cada billetera (arriba), con cada cobro en su propia celda ("Juan S/30")
+     * - Columna derecha: Total del día (S/)
+     * - Fila final: Total por billetera y Total general.
+     */
     fun filasExportacion(
         operaciones: List<Operacion>,
         nombres: Map<String, String>,
         zona: TimeZone = TimeZone.getDefault(),
         asignacionHabilitada: Boolean = true,
     ): List<List<Celda>> {
-        val fecha = SimpleDateFormat("dd/MM/yyyy", Locale.forLanguageTag("es-PE")).apply { timeZone = zona }
-        val hora = SimpleDateFormat("HH:mm", Locale.forLanguageTag("es-PE")).apply { timeZone = zona }
-        val encabezado = listOf("Fecha", "Hora", "Billetera", "Monto (S/)", "Trabajador", "Estado").map { Celda.Encabezado(it) }
-        val filas = operaciones.sortedBy { it.fechaHora }.map { op ->
-            val d = Date(op.fechaHora)
-            val trabajadorCelda = op.trabajadorAsignadoId?.let { nombres[it] }
-                ?: if (asignacionHabilitada) "Sin asignar" else "—"
-            listOf(
-                Celda.Texto(fecha.format(d)),
-                Celda.Texto(hora.format(d)),
-                Celda.Texto(nombreBilletera(op.metodoPago)),
-                Celda.Numero(op.monto),
-                Celda.Texto(trabajadorCelda),
-                Celda.Texto(nombreEstado(op.estado, asignacionHabilitada)),
-            )
+        val fechaFmt = SimpleDateFormat("dd/MM/yyyy", Locale.forLanguageTag("es-PE")).apply { timeZone = zona }
+        val ordenadas = operaciones.sortedBy { it.fechaHora }
+        val billeteras = ordenadas
+            .map { nombreBilletera(it.metodoPago) }
+            .distinct()
+            .ifEmpty { listOf("Otro") }
+
+        val encabezado = (listOf("Fecha") + billeteras + listOf("Total (S/)")).map { Celda.Encabezado(it) }
+
+        val porFecha = linkedMapOf<String, MutableList<Operacion>>()
+        ordenadas.forEach { op ->
+            val claveFecha = fechaFmt.format(Date(op.fechaHora))
+            porFecha.getOrPut(claveFecha) { mutableListOf() }.add(op)
         }
-        val total = listOf(
-            Celda.Encabezado("Total"), Celda.Texto(""), Celda.Texto(""),
-            Celda.Numero(operaciones.sumOf { it.monto }), Celda.Texto(""), Celda.Texto(""),
-        )
-        return listOf(encabezado) + filas + listOf(total)
+
+        val filas = mutableListOf<List<Celda>>()
+        porFecha.forEach { (claveFecha, opsDelDia) ->
+            val porBilletera = billeteras.associateWith { b ->
+                opsDelDia.filter { nombreBilletera(it.metodoPago) == b }
+            }
+            val maxFilasDia = (porBilletera.values.maxOfOrNull { it.size } ?: 0).coerceAtLeast(1)
+            val totalDia = opsDelDia.sumOf { it.monto }
+
+            for (i in 0 until maxFilasDia) {
+                val celdaFecha = Celda.Texto(if (i == 0) claveFecha else "")
+                val celdasBilleteras = billeteras.map { b ->
+                    val op = porBilletera[b]?.getOrNull(i)
+                    if (op == null) {
+                        Celda.Texto("")
+                    } else {
+                        val usuario = op.trabajadorAsignadoId?.let { nombres[it] }
+                            ?: if (asignacionHabilitada) "Sin asignar" else "Recibido"
+                        Celda.Texto("$usuario ${formatearMontoCorto(op.monto)}")
+                    }
+                }
+                val celdaTotalDia = if (i == 0) Celda.Numero(totalDia) else Celda.Texto("")
+                filas.add(listOf(celdaFecha) + celdasBilleteras + listOf(celdaTotalDia))
+            }
+        }
+
+        val totalesBilletera = billeteras.map { b ->
+            Celda.Numero(ordenadas.filter { nombreBilletera(it.metodoPago) == b }.sumOf { it.monto })
+        }
+        val filaTotal = listOf(Celda.Encabezado("Total")) + totalesBilletera + listOf(Celda.Numero(ordenadas.sumOf { it.monto }))
+        return listOf(encabezado) + filas + listOf(filaTotal)
+    }
+
+    private fun formatearMontoCorto(monto: Double): String {
+        val redondeado = kotlin.math.round(monto * 100.0) / 100.0
+        return if (redondeado % 1.0 == 0.0) {
+            "S/${redondeado.toLong()}"
+        } else {
+            String.format(Locale.US, "S/%.2f", redondeado)
+        }
     }
 
     fun nombreArchivo(periodo: PeriodoReporte, ahora: Long, zona: TimeZone = TimeZone.getDefault()): String {

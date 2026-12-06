@@ -30,6 +30,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -208,6 +209,10 @@ private fun VozEnMas(paleta: TokePaleta) {
         negocios.find { it.id == negocioActivoId }
     } ?: return
 
+    LaunchedEffect(negocioActivo.id) {
+        NegocioStore.refrescarNegocio(negocioActivo.id)
+    }
+
     val esDuenoDelNegocio = remember(sesionActual?.id, negocioActivo.dueñoCuentaId) {
         val uid = sesionActual?.id
         uid != null && negocioActivo.dueñoCuentaId == uid
@@ -226,7 +231,7 @@ private fun VozEnMas(paleta: TokePaleta) {
         )
     } else {
         val vozNegocioActiva = negocioActivo.vozActiva
-        val activo = vozNegocioActiva && configVoz.activada
+        val activo = vozNegocioActiva && configVoz.estaActivadaParaNegocio(negocioActivo.id)
         InterruptorMas(
             paleta = paleta,
             titulo = "Avisar los pagos en voz alta",
@@ -237,7 +242,11 @@ private fun VozEnMas(paleta: TokePaleta) {
             },
             activado = activo,
             habilitado = vozNegocioActiva,
-            onCambia = { enabled -> ConfiguracionDeVozStore.actualizar { it.copy(activada = enabled) } },
+            onCambia = { enabled ->
+                ConfiguracionDeVozStore.actualizar {
+                    it.conActivadaParaNegocio(negocioActivo.id, enabled)
+                }
+            },
         )
     }
 }

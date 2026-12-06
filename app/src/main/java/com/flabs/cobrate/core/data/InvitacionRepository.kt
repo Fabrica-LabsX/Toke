@@ -70,15 +70,19 @@ internal class InvitacionRepository(
         createdDto.toDomainOrNull() ?: throw Exception("Estado inválido en invitación creada")
     }
 
-    suspend fun buscarPorCodigo(codigo: String): Result<InvitacionTrabajador?> = runCatching {
+    suspend fun buscarPorCodigo(
+        codigo: String,
+        ahoraMs: Long = System.currentTimeMillis()
+    ): Result<InvitacionTrabajador?> = runCatching {
         val dto = postgrest.from("invitaciones_trabajador")
             .select {
                 filter {
                     eq("codigo", codigo)
+                    gt("expiracion", ahoraMs)
                 }
             }
             .decodeSingleOrNull<InvitacionDto>()
-        dto?.toDomainOrNull()
+        dto?.toDomainOrNull()?.takeIf { it.expiracion > ahoraMs }
     }
 
     suspend fun marcarAceptada(codigo: String): Result<Unit> = runCatching {
@@ -108,6 +112,7 @@ internal class InvitacionRepository(
                     filter {
                         eq("negocio_id", negocioId)
                         eq("estado", EstadoInvitacion.PENDIENTE.name)
+                        gt("expiracion", ahoraMs)
                     }
                 }
                 .decodeList<InvitacionDto>()
@@ -163,7 +168,10 @@ internal class InvitacionRepository(
      * vía RPC, sin requerir permisos de lectura sobre las tablas.
      * CAPA 7d-3.
      */
-    suspend fun obtenerPreview(codigo: String): Result<PreviewInvitacion?> {
+    suspend fun obtenerPreview(
+        codigo: String,
+        ahoraMs: Long = System.currentTimeMillis()
+    ): Result<PreviewInvitacion?> {
         val result = runCatching {
             val respuesta = postgrest.rpc(
                 function = "obtener_preview_invitacion",
@@ -171,7 +179,10 @@ internal class InvitacionRepository(
                     put("codigo_invitacion", codigo)
                 }
             )
-            if (respuesta.data.trim() == "null") null else respuesta.decodeAs<PreviewInvitacion>()
+            if (respuesta.data.trim() == "null") null
+            else respuesta.decodeAs<PreviewInvitacion>().takeIf {
+                it.estado == EstadoInvitacion.PENDIENTE && it.expiracion > ahoraMs
+            }
         }
 
         if (result.isSuccess) {

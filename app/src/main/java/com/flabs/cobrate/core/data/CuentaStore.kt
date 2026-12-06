@@ -263,15 +263,13 @@ object CuentaStore {
             NegocioStore.sincronizar(negocios)
             NegocioStore.asegurarSeleccionSiFalta(cuentaId, relaciones)
 
-            // 3. Configurar escuchas de Realtime para negocios donde es dueño o tiene relación activa
+            // 3. Configurar escuchas de Realtime (incluye relaciones_$uid incluso si aún está en espera de aprobación)
             val negocioIdsOwned = negocios.filter { it.dueñoCuentaId == cuentaId }.map { it.id }
             val negocioIdsActiveRel = relaciones.filter { it.estado == EstadoRelacion.ACTIVA }.map { it.negocioId }
             val negociosParaEscuchar = (negocioIdsOwned + negocioIdsActiveRel).distinct()
 
-            if (negociosParaEscuchar.isNotEmpty()) {
-                appContext?.let { ctx ->
-                    RealtimeSyncManager.configurarEscucha(ctx, negociosParaEscuchar)
-                }
+            appContext?.let { ctx ->
+                RealtimeSyncManager.configurarEscucha(ctx, negociosParaEscuchar)
             }
 
             // Sincronizar cuentas de miembros y dueños solo si faltan en caché local (o forzar)

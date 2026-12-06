@@ -70,7 +70,7 @@ object EstadoArranque {
         if (estaCargandoGlobal || !negociosStoreListo || !relacionesStoreListo) {
             return EstadoHubSinNegocio.CARGANDO
         }
-        if (hayNegociosVisibles || tieneRelacionActiva) {
+        if (tieneRelacionActiva) {
             // Auto-selección en curso: jamás mostrar "¿Cómo deseas empezar?".
             return EstadoHubSinNegocio.CARGANDO
         }
@@ -78,6 +78,7 @@ object EstadoArranque {
             tieneRelacionSolicitada -> EstadoHubSinNegocio.ESPERANDO_ACEPTACION
             tieneRelacionPausada -> EstadoHubSinNegocio.PAUSADO
             tieneRelacionRechazada -> EstadoHubSinNegocio.RECHAZADA
+            hayNegociosVisibles -> EstadoHubSinNegocio.CARGANDO
             estadoSync == EstadoSincronizacionRemota.ERROR -> EstadoHubSinNegocio.ERROR_SINCRONIZACION
             estadoSync == EstadoSincronizacionRemota.EXITO -> EstadoHubSinNegocio.EMPEZAR
             else -> EstadoHubSinNegocio.CARGANDO

@@ -45,6 +45,8 @@ import com.flabs.cobrate.ui.theme.tokePaleta
 @Composable
 fun PantallaAccesoPausado(
     negocioNombre: String,
+    negocioIcono: Int = TokeIcons.Tienda,
+    negocioColorHex: String? = null,
     onVerificarEstado: (() -> Unit)? = null,
     onCrearNegocio: (() -> Unit)? = null,
     onCambiarNegocio: (() -> Unit)? = null,
@@ -67,39 +69,40 @@ fun PantallaAccesoPausado(
                 .defaultMinSize(minHeight = maxHeight)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = TokeMedidas.MargenLateral, vertical = 16.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
         ) {
+            if (onVolver != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                ) {
+                    Surface(
+                        onClick = onVolver,
+                        shape = RoundedCornerShape(12.dp),
+                        color = paleta.tarjeta,
+                        border = BorderStroke(1.dp, paleta.borde),
+                        modifier = Modifier.size(TokeMedidas.BotonIcono),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                painter = painterResource(id = TokeIcons.FlechaAtras),
+                                contentDescription = "Volver",
+                                tint = paleta.textoPrincipal,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.weight(0.45f))
+
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (onVolver != null) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp)
-                    ) {
-                        Surface(
-                            onClick = onVolver,
-                            shape = RoundedCornerShape(12.dp),
-                            color = paleta.tarjeta,
-                            border = BorderStroke(1.dp, paleta.borde),
-                            modifier = Modifier.size(TokeMedidas.BotonIcono),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    painter = painterResource(id = TokeIcons.FlechaAtras),
-                                    contentDescription = "Volver",
-                                    tint = paleta.textoPrincipal,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-
                 AccesoPausadoIcono(paleta = paleta)
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(16.dp))
                 Text(
                     text = "Acceso pausado por el dueño",
                     style = TextStyle(
@@ -125,26 +128,22 @@ fun PantallaAccesoPausado(
                     color = paleta.textoSecundario,
                     modifier = Modifier.padding(horizontal = 8.dp),
                 )
-                Spacer(modifier = Modifier.height(20.dp))
-                AccesoPausadoEstado(paleta = paleta, negocioNombre = negocioNombre)
+                Spacer(modifier = Modifier.height(18.dp))
+                AccesoPausadoEstado(
+                    paleta = paleta,
+                    negocioNombre = negocioNombre,
+                    negocioIcono = negocioIcono,
+                    negocioColorHex = negocioColorHex,
+                )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (onVerificarEstado != null) {
-                    AccesoPausadoBoton(
-                        paleta = paleta,
-                        texto = "VERIFICAR SI YA ME REACTIVÓ",
-                        icono = TokeIcons.Sincronizar,
-                        relleno = true,
-                        onClick = onVerificarEstado,
-                    )
-                }
                 if (onCambiarNegocio != null) {
                     AccesoPausadoBoton(
                         paleta = paleta,
@@ -154,16 +153,28 @@ fun PantallaAccesoPausado(
                         onClick = onCambiarNegocio,
                     )
                 }
-                if (onCrearNegocio != null) {
-                    AccesoPausadoEnlace(paleta, "Crear mi propio negocio", null, onCrearNegocio)
-                }
                 if (onSalirDelNegocio != null) {
-                    AccesoPausadoEnlace(paleta, "Salir del negocio", null, onSalirDelNegocio)
+                    AccesoPausadoPillAccion(
+                        paleta = paleta,
+                        texto = "Salir del negocio",
+                        fondo = paleta.seleccionFondo,
+                        contenido = paleta.seleccionTexto,
+                        onClick = onSalirDelNegocio,
+                    )
                 }
                 if (onCerrarSesion != null) {
-                    AccesoPausadoEnlace(paleta, "Cerrar sesión", TokeIcons.CerrarSesion, onCerrarSesion)
+                    AccesoPausadoPillAccion(
+                        paleta = paleta,
+                        texto = "Cerrar sesión",
+                        icono = TokeIcons.CerrarSesion,
+                        fondo = paleta.rojo,
+                        contenido = androidx.compose.ui.graphics.Color.White,
+                        onClick = onCerrarSesion,
+                    )
                 }
             }
+
+            Spacer(modifier = Modifier.weight(0.55f))
         }
     }
 }

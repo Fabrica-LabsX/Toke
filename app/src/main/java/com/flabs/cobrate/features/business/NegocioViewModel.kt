@@ -217,8 +217,14 @@ class NegocioViewModel : ViewModel() {
                 val negocio = todosNegocios.find { it.id == seleccionadoId }
                 val esDueno = negocio != null && negocio.dueñoCuentaId == cuentaId
 
-                val relacion = todas.find { it.cuentaId == cuentaId && it.negocioId == seleccionadoId }
-                val esExpulsado = relacion?.estado == EstadoRelacion.EXPULSADA
+                val relacionesNegocio = todas.filter { it.cuentaId == cuentaId && it.negocioId == seleccionadoId }
+                val tieneAccesoOVigente = relacionesNegocio.any {
+                    it.estado == EstadoRelacion.ACTIVA ||
+                        it.estado == EstadoRelacion.SOLICITADA ||
+                        it.estado == EstadoRelacion.PAUSADA
+                }
+                val relacion = relacionesNegocio.firstOrNull()
+                val esExpulsado = !tieneAccesoOVigente && relacionesNegocio.any { it.estado == EstadoRelacion.EXPULSADA }
 
                 val esValido = if (esDueno) {
                     negocio != null
@@ -228,6 +234,9 @@ class NegocioViewModel : ViewModel() {
 
                 AutoCleanupState(esValido, seleccionadoId, esExpulsado, negocio?.nombre)
             }.collect { (valido, id, esExpulsado, nombre) ->
+                if (valido && _negocioExpulsado.value != null) {
+                    _negocioExpulsado.value = null
+                }
                 if (!valido && id != null) {
                     LogSeguro.w("NegocioViewModel", "[AUTO-CLEANUP] Des-seleccionando negocio $id por invalidez confirmada (expulsado=$esExpulsado)")
                     if (esExpulsado) {

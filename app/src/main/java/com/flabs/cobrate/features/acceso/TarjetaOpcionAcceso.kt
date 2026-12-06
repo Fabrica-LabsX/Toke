@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -42,6 +43,9 @@ fun TarjetaOpcionAcceso(
     titulo: String,
     texto: String,
     modifier: Modifier = Modifier,
+    etiquetaFondo: Color = paleta.tileFondo,
+    etiquetaTexto: Color = paleta.enlaceVerde,
+    etiquetaConBorde: Boolean = true,
     contenido: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
@@ -89,8 +93,8 @@ fun TarjetaOpcionAcceso(
                 }
                 Surface(
                     shape = RoundedCornerShape(9999.dp),
-                    color = paleta.tileFondo,
-                    border = BorderStroke(1.dp, paleta.bordeControl),
+                    color = etiquetaFondo,
+                    border = if (etiquetaConBorde) BorderStroke(1.dp, paleta.bordeControl) else null,
                 ) {
                     Text(
                         text = etiqueta,
@@ -99,7 +103,7 @@ fun TarjetaOpcionAcceso(
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp,
                         ),
-                        color = paleta.enlaceVerde,
+                        color = etiquetaTexto,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }

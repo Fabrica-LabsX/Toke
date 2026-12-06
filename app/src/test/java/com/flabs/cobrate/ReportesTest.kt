@@ -120,8 +120,52 @@ class ReportesTest {
                 else -> ""
             }
         }
-        assertEquals("—", filaOperacion[4])
-        assertEquals("Recibido", filaOperacion[5])
+        assertEquals("06/11/2026", filaOperacion[0])
+        assertEquals("Recibido S/18", filaOperacion[1])
+    }
+
+    @Test
+    fun exportaEnFormatoMatrizFechaBilleteraYUsuarioMonto() {
+        val ops = listOf(
+            Operacion(
+                id = "1",
+                negocioId = "n",
+                trabajadorAsignadoId = "u1",
+                metodoPago = TipoMetodoCobro.YAPE,
+                monto = 30.0,
+                estado = EstadoOperacion.CONFIRMADA,
+                origen = OrigenOperacion.Detectada("e1"),
+                fechaHora = ms(2026, 11, 6, 9),
+            ),
+            Operacion(
+                id = "2",
+                negocioId = "n",
+                trabajadorAsignadoId = "u2",
+                metodoPago = TipoMetodoCobro.YAPE,
+                monto = 15.5,
+                estado = EstadoOperacion.CONFIRMADA,
+                origen = OrigenOperacion.Detectada("e2"),
+                fechaHora = ms(2026, 11, 6, 10),
+            ),
+            Operacion(
+                id = "3",
+                negocioId = "n",
+                trabajadorAsignadoId = "u1",
+                metodoPago = TipoMetodoCobro.PLIN,
+                monto = 20.0,
+                estado = EstadoOperacion.CONFIRMADA,
+                origen = OrigenOperacion.Detectada("e3"),
+                fechaHora = ms(2026, 11, 6, 11),
+            ),
+        )
+        val nombres = mapOf("u1" to "Juan", "u2" to "Ana")
+        val filas = ReportesLogica.filasExportacion(ops, nombres, utc)
+        // Encabezado: Fecha | Yape | Plin | Total (S/)
+        assertEquals(4, filas.size) // encabezado + 2 filas del día + total
+        assertEquals("Juan S/30", (filas[1][1] as com.flabs.cobrate.features.reportes.Celda.Texto).valor)
+        assertEquals("Juan S/20", (filas[1][2] as com.flabs.cobrate.features.reportes.Celda.Texto).valor)
+        assertEquals("", (filas[2][0] as com.flabs.cobrate.features.reportes.Celda.Texto).valor)
+        assertEquals("Ana S/15.50", (filas[2][1] as com.flabs.cobrate.features.reportes.Celda.Texto).valor)
     }
 
     @Test

@@ -168,6 +168,25 @@ object NegocioStore {
         return resultado
     }
 
+    /** Actualiza en memoria y disco un negocio recibido por Realtime o recarga puntual. */
+    fun actualizarDesdeRemoto(negocioActualizado: Negocio) {
+        val actual = _negocios.value
+        val idx = actual.indexOfFirst { it.id == negocioActualizado.id }
+        if (idx >= 0) {
+            if (actual[idx] == negocioActualizado) return
+            val nuevaLista = actual.toMutableList().also { it[idx] = negocioActualizado }
+            _negocios.value = nuevaLista
+            scope.launch { persistir() }
+        }
+    }
+
+    /** Recarga un negocio puntual desde Supabase para reflejar cambios recientes del dueño (p. ej. vozActiva). */
+    suspend fun refrescarNegocio(negocioId: String) {
+        val resultado = repository.obtenerPorId(negocioId)
+        val remoto = resultado.getOrNull() ?: return
+        actualizarDesdeRemoto(remoto)
+    }
+
     /** Busca un negocio por su id. Null si no existe. */
     fun buscarPorId(negocioId: String): Negocio? =
         _negocios.value.find { it.id == negocioId }

@@ -74,10 +74,15 @@ object InvitacionStore {
         return Result.failure(result.exceptionOrNull() ?: Exception("Error en Supabase"))
     }
 
-    /** Busca una invitación por su código (case-insensitive). Null si no existe. */
-    fun buscarPorCodigo(codigo: String): InvitacionTrabajador? {
+    /** Busca una invitación vigente por su código (case-insensitive). Null si no existe o venció. */
+    fun buscarPorCodigo(
+        codigo: String,
+        ahoraMs: Long = System.currentTimeMillis()
+    ): InvitacionTrabajador? {
         val normalizado = codigo.trim().uppercase()
-        return _invitaciones.value.find { it.codigo == normalizado }
+        return _invitaciones.value.find {
+            it.codigo == normalizado && it.estado == EstadoInvitacion.PENDIENTE && it.expiracion > ahoraMs
+        }
     }
 
     /** Agrega una invitación manualmente a la caché (C8). */

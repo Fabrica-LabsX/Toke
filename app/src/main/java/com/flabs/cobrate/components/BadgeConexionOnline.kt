@@ -32,14 +32,14 @@ fun BadgeConexionOnline(modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier.size(TokeMedidas.BadgeTamano),
         shape = RoundedCornerShape(TokeMedidas.BadgeRadio),
-        color = paleta.verdeVivo,
-        border = BorderStroke(1.dp, paleta.verdeVivoBorde),
+        color = paleta.verde,
+        border = BorderStroke(1.dp, paleta.verde),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 painter = painterResource(id = TokeIcons.WifiActivo),
                 contentDescription = "Conectado a internet",
-                tint = Color.Black,
+                tint = paleta.verdeTexto,
                 modifier = Modifier.size(TokeMedidas.BadgeIcono),
             )
         }

@@ -15,6 +15,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.flabs.cobrate.core.data.CuentaStore
+import com.flabs.cobrate.core.data.NegocioStore
 import com.flabs.cobrate.core.data.RelacionCuentaNegocioStore
 import com.flabs.cobrate.core.logic.PermisoPublicarNotificaciones
 import com.flabs.cobrate.core.logic.PermisosChecker
@@ -64,11 +65,13 @@ fun rememberPermisosActuales(): PermisosActuales {
 fun rememberEstadoServicio(): EstadoServicio {
     val permisos = rememberPermisosActuales()
     val sesion by CuentaStore.sesionActual.collectAsState()
+    val negocioActivoId by NegocioStore.negocioActivoId.collectAsState()
+    val negocios by NegocioStore.negocios.collectAsState()
     val relaciones by RelacionCuentaNegocioStore.relaciones.collectAsState()
     val cuentaId = sesion?.id
 
-    val requisitos = remember(cuentaId, relaciones) {
-        RequisitosPermisos.para(cuentaId ?: "", relaciones)
+    val requisitos = remember(cuentaId, negocioActivoId, negocios, relaciones) {
+        RequisitosPermisos.paraNegocioActivo(cuentaId ?: "", negocioActivoId, negocios, relaciones)
     }
     return EvaluadorServicio.evaluar(
         requiereAcceso = EvaluadorServicio.requiereAccesoNotificaciones(requisitos),

@@ -325,15 +325,14 @@ private fun TarjetaCodigo(
                 Surface(
                     onClick = onRevocar,
                     shape = RoundedCornerShape(9999.dp),
-                    color = paleta.rojoFondo,
-                    border = BorderStroke(1.dp, paleta.rojoBorde),
+                    color = paleta.rojo,
                     modifier = Modifier.fillMaxWidth().height(40.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
                             text = "Revocar código",
                             style = TextStyle(fontFamily = PlusJakartaSans, fontWeight = FontWeight.Bold, fontSize = 14.sp),
-                            color = TokeRojo,
+                            color = androidx.compose.ui.graphics.Color.White,
                         )
                     }
                 }

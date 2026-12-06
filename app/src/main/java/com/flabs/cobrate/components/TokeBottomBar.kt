@@ -78,6 +78,7 @@ fun TokeBottomBar(
     onRecibir: () -> Unit,
     onRefrescarTab: (String) -> Unit = {},
     refreshStates: Map<String, TabRefreshState> = emptyMap(),
+    cooldownSegundos: Map<String, Int> = emptyMap(),
     modifier: Modifier = Modifier,
     insigniaEquipo: Int = 0,
 ) {
@@ -121,12 +122,15 @@ fun TokeBottomBar(
                     // Mitad izquierda del FAB (con 4 pestañas son 2; con 3, la barra del trabajador, son 2 y 1)
                     items.take((items.size + 1) / 2).forEach { item ->
                         val state = refreshStates[item.id] ?: TabRefreshState.IDLE
+                        val isSel = item.id == idSeleccionado
+                        val cooldown = if (isSel) (cooldownSegundos[item.id] ?: 0) else 0
                         BottomNavItem(
                             item = item,
-                            isSeleccionado = item.id == idSeleccionado,
+                            isSeleccionado = isSel,
                             refreshState = state,
+                            cooldownSegundos = cooldown,
                             onClick = {
-                                if (item.id == idSeleccionado && item.id != "MAS") {
+                                if (isSel && item.id != "MAS") {
                                     onRefrescarTab(item.id)
                                 } else {
                                     onSeleccionar(item.id)
@@ -144,12 +148,15 @@ fun TokeBottomBar(
                     repeat(((items.size + 1) / 2) - items.drop((items.size + 1) / 2).size) { Spacer(modifier = Modifier.weight(1f)) }
                     items.drop((items.size + 1) / 2).forEach { item ->
                         val state = refreshStates[item.id] ?: TabRefreshState.IDLE
+                        val isSel = item.id == idSeleccionado
+                        val cooldown = if (isSel) (cooldownSegundos[item.id] ?: 0) else 0
                         BottomNavItem(
                             item = item,
-                            isSeleccionado = item.id == idSeleccionado,
+                            isSeleccionado = isSel,
                             refreshState = state,
+                            cooldownSegundos = cooldown,
                             onClick = {
-                                if (item.id == idSeleccionado && item.id != "MAS") {
+                                if (isSel && item.id != "MAS") {
                                     onRefrescarTab(item.id)
                                 } else {
                                     onSeleccionar(item.id)
@@ -217,17 +224,20 @@ private fun BottomNavItem(
     item: ItemNav,
     isSeleccionado: Boolean,
     refreshState: TabRefreshState,
+    cooldownSegundos: Int = 0,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     insignia: Int = 0,
 ) {
     val colors = navColors()
-    val color = if (isSeleccionado) colors.Activo else colors.Inactivo
+    val enCooldown = isSeleccionado && cooldownSegundos > 0
+    val color = if (isSeleccionado && !enCooldown) colors.Activo else colors.Inactivo
 
     Column(
         modifier = modifier
             .fillMaxHeight()
             .clickable(
+                enabled = !enCooldown,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(bounded = false),
                 onClick = onClick,
@@ -253,7 +263,7 @@ private fun BottomNavItem(
         }
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = item.label,
+            text = if (enCooldown) "Espera ${cooldownSegundos}s" else item.label,
             style = androidx.compose.ui.text.TextStyle(
                 fontFamily = PlusJakartaSans,
                 fontWeight = FontWeight.Bold,

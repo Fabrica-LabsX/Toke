@@ -249,6 +249,11 @@ internal object RealtimeSyncManager {
             negociosDueno.forEach { negocio ->
                 escucharRelacionesDelNegocio(negocio.id)
             }
+
+            // 5. Escuchar cambios en la tabla negocios (p. ej. voz_activa actualizada por el dueño)
+            target.forEach { negocioId ->
+                escucharNegocio(negocioId)
+            }
         }
     }
 
@@ -302,6 +307,13 @@ internal object RealtimeSyncManager {
                     resuscribirCanalRelacion(key) { escucharRelacionesDelNegocio(neg.id) }
                 }
             }
+            target.forEach { negocioId ->
+                val key = "negocio_$negocioId"
+                val chNeg = synchronized(managedChannels) { managedChannels[key] }
+                if (chNeg == null || chNeg.status.value != RealtimeChannel.Status.SUBSCRIBED) {
+                    resuscribirCanalRelacion(key) { escucharNegocio(negocioId) }
+                }
+            }
         }
         reconciliarDeltaNegocios(target)
     }
@@ -310,6 +322,8 @@ internal object RealtimeSyncManager {
         negocioIds.forEach { id ->
             runCatching { InMemoryOperationStore.reconciliarDelta(id) }
                 .onFailure { LogSeguro.w(TAG, "Error en refetch delta para ${id.take(8)}", it) }
+            runCatching { NegocioStore.refrescarNegocio(id) }
+                .onFailure { LogSeguro.w(TAG, "Error refrescando negocio ${id.take(8)}", it) }
         }
     }
 
@@ -545,7 +559,7 @@ internal object RealtimeSyncManager {
             runCatching {
                 changeFlow.collect { action ->
                     if (validarSesion()) {
-                        procesarEventoRelacionRemota(action)
+                        procesarEventoRelacionRemota(context, action)
                     }
                 }
             }.onFailure { e ->
@@ -595,6 +609,51 @@ internal object RealtimeSyncManager {
 
         monitorearYSuscribirCanalRelacion(key, channel) {
             escucharRelacionesDelNegocio(negocioId)
+        }
+    }
+
+    /**
+     * Escucha cambios en tiempo real sobre un negocio (p. ej. voz_activa modificada por el dueño).
+     */
+    private fun escucharNegocio(negocioId: String) {
+        if (!validarSesion()) return
+        val key = "negocio_$negocioId"
+
+        val channel = synchronized(managedChannels) {
+            if (managedChannels.containsKey(key)) return@escucharNegocio
+            val supabase = SupabaseClientProvider.supabase
+            val ch = supabase.realtime.channel(key) {}
+            managedChannels[key] = ch
+            managedResubscribeJobs.remove(key)?.cancel()
+            ch
+        }
+
+        val changeFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") {
+            table = "negocios"
+            filter("id", FilterOperator.EQ, negocioId)
+        }
+
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            runCatching {
+                changeFlow.collect { action ->
+                    if (validarSesion() && action is PostgresAction.Update) {
+                        runCatching {
+                            val json = Json { ignoreUnknownKeys = true }
+                            val dto = json.decodeFromJsonElement<NegocioRepository.NegocioDto>(action.record)
+                            NegocioStore.actualizarDesdeRemoto(dto.toDomain())
+                        }.onFailure { e ->
+                            LogSeguro.w(TAG, "Error procesando actualización remota de negocio ${negocioId.take(8)}", e)
+                        }
+                    }
+                }
+            }.onFailure { e ->
+                if (e is CancellationException) throw e
+                LogSeguro.w(TAG, "Error en flujo Realtime de negocio ${negocioId.take(8)}", e)
+            }
+        }
+
+        monitorearYSuscribirCanalRelacion(key, channel) {
+            escucharNegocio(negocioId)
         }
     }
 
@@ -697,7 +756,7 @@ internal object RealtimeSyncManager {
         }
     }
 
-    private fun procesarEventoRelacionRemota(action: PostgresAction) {
+    private fun procesarEventoRelacionRemota(context: Context, action: PostgresAction) {
         val json = Json { ignoreUnknownKeys = true }
         try {
             when (action) {
@@ -713,6 +772,11 @@ internal object RealtimeSyncManager {
                         relacionesActuales.add(relacionDomain)
                     }
                     RelacionCuentaNegocioStore.sincronizar(relacionDomain.cuentaId, relacionesActuales.filter { it.cuentaId == relacionDomain.cuentaId })
+                    if (relacionDomain.estado == com.flabs.cobrate.core.model.EstadoRelacion.ACTIVA &&
+                        relacionDomain.negocioId !in negociosConfigurados
+                    ) {
+                        configurarEscucha(context, (negociosConfigurados + relacionDomain.negocioId).toList())
+                    }
                 }
                 is PostgresAction.Delete -> {
                     val cuentaId = action.oldRecord["cuenta_id"]?.jsonPrimitive?.contentOrNull ?: return

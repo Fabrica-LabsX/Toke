@@ -401,9 +401,12 @@ private fun HomeScreenContent(
                     }
                     com.flabs.cobrate.core.logic.EstadoHubSinNegocio.ESPERANDO_ACEPTACION -> {
                         val solicitada = relSolicitada!!
-                        val negNombre = misNegocios.find { it.id == solicitada.negocioId }?.nombre ?: "este negocio"
+                        val negObj = misNegocios.find { it.id == solicitada.negocioId }
+                        val negNombre = negObj?.nombre ?: "este negocio"
                         PantallaEsperandoAceptacion(
                             negocioNombre = negNombre,
+                            negocioIcono = negObj?.let { com.flabs.cobrate.features.negocios.iconoDeNegocio(it.tipo) } ?: com.flabs.cobrate.components.TokeIcons.Tienda,
+                            negocioColorHex = negObj?.colorMarca,
                             codigoUsado = solicitada.codigoUsado,
                             onCrearNegocio = onCrearNegocio,
                             onCerrarSesion = { mostrarConfirmarCierre = true },
@@ -424,9 +427,12 @@ private fun HomeScreenContent(
                     }
                     com.flabs.cobrate.core.logic.EstadoHubSinNegocio.PAUSADO -> {
                         val pausada = relPausada!!
-                        val negNombre = misNegocios.find { it.id == pausada.negocioId }?.nombre ?: "este negocio"
+                        val negObj = misNegocios.find { it.id == pausada.negocioId }
+                        val negNombre = negObj?.nombre ?: "este negocio"
                         PantallaAccesoPausado(
                             negocioNombre = negNombre,
+                            negocioIcono = negObj?.let { com.flabs.cobrate.features.negocios.iconoDeNegocio(it.tipo) } ?: com.flabs.cobrate.components.TokeIcons.Tienda,
+                            negocioColorHex = negObj?.colorMarca,
                             onVerificarEstado = {
                                 val negId = pausada.negocioId
                                 val uidActual = sesionActual?.id ?: return@PantallaAccesoPausado
@@ -492,6 +498,8 @@ private fun HomeScreenContent(
                 EstadoAcceso.PAUSADO -> {
                     PantallaAccesoPausado(
                         negocioNombre = negocio.nombre,
+                        negocioIcono = com.flabs.cobrate.features.negocios.iconoDeNegocio(negocio.tipo),
+                        negocioColorHex = negocio.colorMarca,
                         onVerificarEstado = {
                             val negId = negocio.id
                             val uid = sesionActual?.id ?: return@PantallaAccesoPausado
@@ -523,6 +531,8 @@ private fun HomeScreenContent(
                     val relSolicitada = misRelaciones.find { it.negocioId == negocio.id }
                     PantallaEsperandoAceptacion(
                         negocioNombre = negocio.nombre,
+                        negocioIcono = com.flabs.cobrate.features.negocios.iconoDeNegocio(negocio.tipo),
+                        negocioColorHex = negocio.colorMarca,
                         codigoUsado = relSolicitada?.codigoUsado,
                         onCrearNegocio = onCrearNegocio,
                         onCerrarSesion = { mostrarConfirmarCierre = true },
@@ -682,7 +692,10 @@ private fun HomeScreenContent(
         }
 
         if (mostrarConfirmarCierre) {
+            val estadoServicio = com.flabs.cobrate.features.permisos.rememberEstadoServicio()
             ConfirmarCierreSesionDialog(
+                recibiendoCobros = negocio != null &&
+                    estadoServicio != com.flabs.cobrate.features.permisos.EstadoServicio.DESACTIVADO,
                 onConfirmar = {
                     mostrarConfirmarCierre = false
                     authViewModel.cerrarSesion()
@@ -867,6 +880,7 @@ private fun HomeTopBarCard(
         com.flabs.cobrate.components.BadgeSincronizacion(
             estado = com.flabs.cobrate.features.permisos.rememberEstadoServicio(),
             onClick = onAbrirPermisos,
+            soloTrabajador = esTrabajador,
         )
         Spacer(modifier = Modifier.width(8.dp))
         if (mostrarBadgeOnline && !mostrarBadgeOffline) {
@@ -947,12 +961,6 @@ private fun ResumenCard(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(horizontal = 13.dp, vertical = 5.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .background(homeColors().Chip1Dot, CircleShape)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (resumen.numeroDeOperaciones == 1) "1 cobro" else "${resumen.numeroDeOperaciones} cobros",
                             style = androidx.compose.ui.text.TextStyle(

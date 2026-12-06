@@ -98,7 +98,8 @@ object OperationNotifier {
         val publicarNotificacion = accion == AccionAvisoCobro.NOTIFICACION_Y_VOZ_COLABORADOR
         val hablar = when (accion) {
             AccionAvisoCobro.SOLO_VOZ_DUENO -> configGuardada.escucharMisCobros
-            AccionAvisoCobro.NOTIFICACION_Y_VOZ_COLABORADOR -> negocioVozActiva && configGuardada.activada
+            AccionAvisoCobro.NOTIFICACION_Y_VOZ_COLABORADOR ->
+                negocioVozActiva && configGuardada.estaActivadaParaNegocio(operacion.negocioId)
             AccionAvisoCobro.OMITIR -> false
         }
         val frase = if (hablar) {

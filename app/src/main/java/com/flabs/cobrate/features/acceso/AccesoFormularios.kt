@@ -11,7 +11,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.flabs.cobrate.ui.theme.TokeMedidas
 import com.flabs.cobrate.ui.theme.TokePaleta
 
 /**
@@ -101,17 +108,21 @@ fun ColumnScope.FormRegistroDatos(
     email: String,
     onEmail: (String) -> Unit,
     onContinuar: () -> Unit,
+    compacto: Boolean = false,
+    alturaBoton: Dp = TokeMedidas.BotonAltura,
+    pesoEspaciador: Float = 1f,
 ) {
-    CampoAcceso(paleta, "Nombre de usuario", nombre, "Ej: Carlos", onNombre)
+    CampoAcceso(paleta, "Nombre de usuario", nombre, "Ej: Carlos", onNombre, compacto = compacto)
     AvisoAcceso(
         paleta = paleta,
         titulo = "Para qué sirve este nombre",
         texto = "Es solo el nombre con el que tu equipo te va a ver. Por ejemplo, cuando invites a un " +
             "trabajador le aparecerá «Carlos te invitó». Para entrar a la app usarás tu correo.",
+        compacto = compacto,
     )
-    CampoAcceso(paleta, "Correo electrónico", email, "tu@correo.com", onEmail, KeyboardType.Email)
-    Spacer(modifier = Modifier.weight(1f))
-    BotonAcceso(paleta, "Enviar código a mi correo", principal = true, onClick = onContinuar)
+    CampoAcceso(paleta, "Correo electrónico", email, "tu@correo.com", onEmail, KeyboardType.Email, compacto = compacto)
+    Spacer(modifier = Modifier.weight(pesoEspaciador))
+    BotonAcceso(paleta, "Enviar código a mi correo", principal = true, altura = alturaBoton, onClick = onContinuar)
 }
 
 /** Paso 2 del registro: el código que llegó al correo y la contraseña, en una sola pantalla. */
@@ -126,22 +137,37 @@ fun ColumnScope.FormRegistroClave(
     confirmacion: String,
     onConfirmacion: (String) -> Unit,
     onCompletar: () -> Unit,
+    compacto: Boolean = false,
+    alturaBoton: Dp = TokeMedidas.BotonAltura,
+    pesoEspaciador: Float = 1f,
 ) {
     var visible by rememberSaveable { mutableStateOf(false) }
+    val avisoCorreo = buildAnnotatedString {
+        append("Te enviamos un código a $email. Escríbelo aquí y crea tu contraseña.\n¿No lo ves? Revisa tu carpeta de ")
+        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("SPAM") }
+        append(" o correo no deseado.")
+    }
     AvisoAcceso(
         paleta = paleta,
         titulo = "Revisa tu correo",
-        texto = "Te enviamos un código a $email. Escríbelo aquí y crea tu contraseña.",
+        texto = "",
+        textoAnotado = avisoCorreo,
+        fondoColor = paleta.ambar,
+        tituloColor = paleta.ambarTexto,
+        textoColor = paleta.ambarTexto,
+        conBorde = false,
+        radio = 16.dp,
+        compacto = compacto,
     )
-    CampoAcceso(paleta, "Código de confirmación", codigo, "Código", onCodigo, KeyboardType.Number)
+    CampoAcceso(paleta, "Código de confirmación", codigo, "Código", onCodigo, KeyboardType.Number, compacto = compacto)
     CampoAcceso(
         paleta, "Crea tu contraseña", password, "Mínimo ${AccesoLogica.LARGO_MINIMO_PASSWORD} caracteres", onPassword,
-        esPassword = true, visible = visible, onAlternarVisible = { visible = !visible },
+        esPassword = true, visible = visible, onAlternarVisible = { visible = !visible }, compacto = compacto,
     )
     CampoAcceso(
         paleta, "Confirmar contraseña", confirmacion, "Repite la contraseña", onConfirmacion,
-        esPassword = true, visible = visible, onAlternarVisible = { visible = !visible },
+        esPassword = true, visible = visible, onAlternarVisible = { visible = !visible }, compacto = compacto,
     )
-    Spacer(modifier = Modifier.weight(1f))
-    BotonAcceso(paleta, "Crear mi cuenta", principal = true, onClick = onCompletar)
+    Spacer(modifier = Modifier.weight(pesoEspaciador))
+    BotonAcceso(paleta, "Crear mi cuenta", principal = true, altura = alturaBoton, onClick = onCompletar)
 }

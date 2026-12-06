@@ -38,61 +38,38 @@ import com.flabs.cobrate.ui.theme.TokePaleta
 
 private val RojoPausa = TokeRojo
 
-/** Icono de pausa sólido con badge indicador, conforme al diseño oficial y a la paleta Toke. */
+/** Icono de pausa sólido con colores invertidos (círculo rojo, pausa blanca). */
 @Composable
 fun AccesoPausadoIcono(paleta: TokePaleta) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    Surface(
+        shape = CircleShape,
+        color = paleta.rojo,
+        modifier = Modifier.size(64.dp),
     ) {
-        Surface(
-            shape = CircleShape,
-            color = paleta.tileFondo,
-            border = BorderStroke(1.dp, paleta.bordeControl),
-            modifier = Modifier.size(56.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    painter = painterResource(id = TokeIcons.AccesoPausado),
-                    contentDescription = null,
-                    tint = RojoPausa,
-                    modifier = Modifier.size(26.dp),
-                )
-            }
-        }
-        Surface(
-            shape = CircleShape,
-            color = paleta.tileFondo,
-            border = BorderStroke(1.dp, paleta.bordeControl),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(RojoPausa),
-                )
-                Text(
-                    text = "Acceso pausado",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = paleta.textoPrincipal,
-                )
-            }
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                painter = painterResource(id = TokeIcons.AccesoPausado),
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(30.dp),
+            )
         }
     }
 }
 
-/** Tarjeta "Estado en el negocio": nombre del negocio, estado pausado y qué hacer. */
+/** Tarjeta "Estado en el negocio": nombre del negocio, icono/color del dueño y estado pausado. */
 @Composable
 fun AccesoPausadoEstado(
     paleta: TokePaleta,
     negocioNombre: String,
+    negocioIcono: Int = TokeIcons.Tienda,
+    negocioColorHex: String? = null,
 ) {
+    val colorMarca = negocioColorHex?.let {
+        com.flabs.cobrate.features.crearnegocio.CrearNegocioLogica.argbDeHex(it)?.let { argb -> Color(argb) }
+    }
+    val fondoTile = colorMarca ?: paleta.seleccionFondo
+    val tintIcono = if (colorMarca != null) Color.White else paleta.seleccionTexto
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = paleta.tarjeta,
@@ -103,14 +80,14 @@ fun AccesoPausadoEstado(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = paleta.seleccionFondo,
+                    color = fondoTile,
                     modifier = Modifier.size(46.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            painter = painterResource(id = TokeIcons.Tienda),
+                            painter = painterResource(id = negocioIcono),
                             contentDescription = null,
-                            tint = paleta.seleccionTexto,
+                            tint = tintIcono,
                             modifier = Modifier.size(24.dp),
                         )
                     }
@@ -166,34 +143,6 @@ fun AccesoPausadoEstado(
                 ),
                 color = paleta.textoSecundario,
             )
-            Spacer(modifier = Modifier.height(12.dp))
-            Surface(
-                shape = RoundedCornerShape(9999.dp),
-                color = paleta.tileFondo,
-                border = BorderStroke(1.dp, paleta.bordeControl)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        painter = painterResource(id = TokeIcons.CajaRegistradora),
-                        contentDescription = null,
-                        tint = RojoPausa,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Esperando autorización",
-                        style = TextStyle(
-                            fontFamily = PlusJakartaSans,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                        ),
-                        color = paleta.textoPrincipal,
-                    )
-                }
-            }
         }
     }
 }
@@ -232,12 +181,58 @@ fun AccesoPausadoBoton(
                     style = TextStyle(
                         fontFamily = PlusJakartaSans,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
+                        fontSize = 15.sp,
                     ),
                     color = colorContenido,
                     maxLines = 1,
                 )
             }
+        }
+    }
+}
+
+/** Pill sólida de acción en el pie (negro oficial TOKE o rojo oficial TOKE). */
+@Composable
+fun AccesoPausadoPillAccion(
+    paleta: TokePaleta,
+    texto: String,
+    icono: Int? = null,
+    fondo: Color = paleta.rojo,
+    contenido: Color = Color.White,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(9999.dp),
+        color = fondo,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(TokeMedidas.BotonAltura),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icono != null) {
+                Icon(
+                    painter = painterResource(id = icono),
+                    contentDescription = null,
+                    tint = contenido,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Text(
+                text = texto,
+                style = TextStyle(
+                    fontFamily = PlusJakartaSans,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                ),
+                color = contenido,
+                maxLines = 1,
+            )
         }
     }
 }

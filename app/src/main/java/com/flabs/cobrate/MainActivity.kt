@@ -424,6 +424,7 @@ fun CobrateApp() {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 val appContext = context.applicationContext
+                NetworkMonitor.reevaluar(appContext)
                 val uid = CuentaStore.sesionActual.value?.id
                 val encendido = EstadoOperativoStore.encendido.value
                 if (uid != null && encendido) {
@@ -568,11 +569,12 @@ fun CobrateApp() {
 
     val cantidadSolicitudes by businessViewModel.cantidadSolicitudes.collectAsState()
     val refreshStates by TabRefreshManager.refreshStates.collectAsState()
+    val cooldownSegundos by businessViewModel.cooldownRefrescoSegundos.collectAsState()
     val scopeRefresco = rememberCoroutineScope()
 
     val onRefrescarTab: (String) -> Unit = { route ->
         val uid = sesionActual?.id
-        if (uid != null) {
+        if (uid != null && businessViewModel.intentarIniciarRefresco(route)) {
             scopeRefresco.launch {
                 TabRefreshManager.ejecutarRefresco(route) {
                     when (route) {
@@ -581,7 +583,7 @@ fun CobrateApp() {
                             businessViewModel.cargarMetodos()
                             r1
                         }
-                        Routes.HISTORIAL_DUENO -> {
+                        Routes.HISTORIAL_DUENO, Routes.OPERACIONES_TRABAJADOR -> {
                             businessViewModel.refrescarMisCobros()
                         }
                         Routes.TRABAJADORES_DUENO -> {
@@ -612,6 +614,7 @@ fun CobrateApp() {
                     },
                     onRefrescarTab = onRefrescarTab,
                     refreshStates = refreshStates,
+                    cooldownSegundos = cooldownSegundos,
                     insigniaEquipo = if (esDuenoReal) cantidadSolicitudes else 0
                 )
             }
@@ -695,6 +698,7 @@ fun CobrateApp() {
                     codigo = codigo,
                     invitacion = invitacion,
                     onAceptada = {
+                        negocioViewModel.descartarAvisoExpulsion()
                         navController.navigate(Routes.INICIO) {
                             popUpTo(Routes.INICIO) { inclusive = true }
                         }
@@ -726,6 +730,7 @@ fun CobrateApp() {
                     CrearNegocioScreen(
                         negocioViewModel = negocioViewModel,
                         businessViewModel = businessViewModel,
+                        onVolver = { navController.popBackStack() },
                         onIrAMisQRs = {
                             navController.navigate(Routes.INICIO) {
                                 popUpTo(Routes.INICIO) { inclusive = true }
@@ -1026,7 +1031,10 @@ fun CobrateApp() {
     }
 
     if (mostrarConfirmarCierre) {
+        val estadoServicio = com.flabs.cobrate.features.permisos.rememberEstadoServicio()
         ConfirmarCierreSesionDialog(
+            recibiendoCobros = negocioSeleccionado != null &&
+                estadoServicio != com.flabs.cobrate.features.permisos.EstadoServicio.DESACTIVADO,
             onConfirmar = {
                 mostrarConfirmarCierre = false
                 authViewModel.cerrarSesion()
@@ -1127,25 +1135,13 @@ fun CobrateApp() {
     }
 
     if (negocioExpulsado != null) {
-        AlertDialog(
-            onDismissRequest = { negocioViewModel.descartarAvisoExpulsion() },
-            title = {
-                Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Lo sentimos", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                }
-            },
-            text = {
-                Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Te han expulsado de este negocio.", textAlign = TextAlign.Center)
-                }
-            },
-            confirmButton = {
-                Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    TextButton(onClick = { negocioViewModel.descartarAvisoExpulsion() }) {
-                        Text("Entendido")
-                    }
-                }
-            }
+        com.flabs.cobrate.components.DialogoToke(
+            titulo = "Lo sentimos",
+            texto = "Te han expulsado de este negocio.",
+            textoConfirmar = "Entendido",
+            textoCancelar = null,
+            onConfirmar = { negocioViewModel.descartarAvisoExpulsion() },
+            onCancelar = { negocioViewModel.descartarAvisoExpulsion() },
         )
     }
 }

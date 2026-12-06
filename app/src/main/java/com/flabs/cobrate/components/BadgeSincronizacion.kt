@@ -31,24 +31,30 @@ fun BadgeSincronizacion(
     estado: EstadoServicio,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    soloTrabajador: Boolean = false,
 ) {
     val paleta = tokePaleta()
-    val fondo = when (estado) {
-        EstadoServicio.OPERATIVO -> paleta.verdeVivo
+    val estadoVisual = if (soloTrabajador && estado == EstadoServicio.DESACTIVADO) {
+        EstadoServicio.PARCIAL
+    } else {
+        estado
+    }
+    val fondo = when (estadoVisual) {
+        EstadoServicio.OPERATIVO -> paleta.verde
         EstadoServicio.PARCIAL -> paleta.ambar
         EstadoServicio.DESACTIVADO -> paleta.rojo
     }
-    val borde = when (estado) {
-        EstadoServicio.OPERATIVO -> paleta.verdeVivoBorde
+    val borde = when (estadoVisual) {
+        EstadoServicio.OPERATIVO -> paleta.verde
         EstadoServicio.PARCIAL -> paleta.ambar
         EstadoServicio.DESACTIVADO -> paleta.rojo
     }
-    val tint = when (estado) {
-        EstadoServicio.OPERATIVO -> Color.Black
+    val tint = when (estadoVisual) {
+        EstadoServicio.OPERATIVO -> paleta.verdeTexto
         EstadoServicio.PARCIAL -> paleta.ambarTexto
         EstadoServicio.DESACTIVADO -> Color.White
     }
-    val descripcion = when (estado) {
+    val descripcion = when (estadoVisual) {
         EstadoServicio.OPERATIVO -> "Servicio activo. Ver permisos"
         EstadoServicio.PARCIAL -> "Servicio parcial. Ver permisos"
         EstadoServicio.DESACTIVADO -> "Servicio desactivado. Ver permisos"

@@ -40,6 +40,8 @@ import com.flabs.cobrate.ui.theme.ThemeMode
 @Composable
 fun PantallaEsperandoAceptacion(
     negocioNombre: String,
+    negocioIcono: Int = TokeIcons.Tienda,
+    negocioColorHex: String? = null,
     codigoUsado: String? = null,
     onCrearNegocio: (() -> Unit)? = null,
     onCancelarSolicitud: () -> Unit,
@@ -90,66 +92,35 @@ fun PantallaEsperandoAceptacion(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 22.dp),
+                            .padding(horizontal = 22.dp, vertical = 26.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        // Ícono prominente con reloj y badge sólido
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        // Ícono prominente con reloj invertido (círculo naranja sólido, reloj blanco)
+                        Surface(
+                            shape = CircleShape,
+                            color = paleta.ambar,
+                            modifier = Modifier.size(64.dp)
                         ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = paleta.tileFondo,
-                                border = BorderStroke(1.dp, paleta.bordeControl),
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.ic_hourglass_top),
-                                        contentDescription = null,
-                                        tint = paleta.ambar,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
-
-                            Surface(
-                                shape = CircleShape,
-                                color = paleta.tileFondo,
-                                border = BorderStroke(1.dp, paleta.bordeControl)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(7.dp)
-                                            .clip(CircleShape)
-                                            .background(paleta.ambar)
-                                    )
-                                    Text(
-                                        text = "Pendiente de aprobación",
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = paleta.textoPrincipal
-                                    )
-                                }
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_hourglass_top),
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(30.dp)
+                                )
                             }
                         }
 
                         // Título Directo
                         Text(
                             text = stringResource(R.string.espera_titulo),
-                            fontSize = 19.sp,
+                            fontSize = 21.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = titleColor,
                             textAlign = TextAlign.Center,
                             letterSpacing = (-0.3).sp,
-                            lineHeight = 25.sp
+                            lineHeight = 27.sp
                         )
 
                         // Tarjeta Resumen del Negocio Solicitado
@@ -162,21 +133,24 @@ fun PantallaEsperandoAceptacion(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(10.dp),
+                                    .padding(13.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
+                                val colorMarca = negocioColorHex?.let {
+                                    com.flabs.cobrate.features.crearnegocio.CrearNegocioLogica.argbDeHex(it)?.let { argb -> Color(argb) }
+                                }
                                 Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = paleta.verde,
-                                    modifier = Modifier.size(38.dp)
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = colorMarca ?: paleta.verde,
+                                    modifier = Modifier.size(44.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
-                                            painter = painterResource(id = R.drawable.ic_storefront),
+                                            painter = painterResource(id = negocioIcono),
                                             contentDescription = null,
                                             tint = Color.White,
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(22.dp)
                                         )
                                     }
                                 }
@@ -184,21 +158,21 @@ fun PantallaEsperandoAceptacion(
                                 Column {
                                     Text(
                                         text = "SOLICITUD ENVIADA A",
-                                        fontSize = 10.sp,
+                                        fontSize = 10.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = paleta.verde,
                                         letterSpacing = 0.5.sp
                                     )
                                     Text(
                                         text = negocioNombre,
-                                        fontSize = 14.sp,
+                                        fontSize = 15.5.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = titleColor
                                     )
                                     if (!codigoUsado.isNullOrBlank()) {
                                         Text(
                                             text = "Código: $codigoUsado",
-                                            fontSize = 10.5.sp,
+                                            fontSize = 12.sp,
                                             fontWeight = FontWeight.Medium,
                                             color = bodyTextColor
                                         )
@@ -210,17 +184,17 @@ fun PantallaEsperandoAceptacion(
                         // Mensaje Explicativo
                         Text(
                             text = stringResource(R.string.espera_texto, negocioNombre),
-                            fontSize = 12.5.sp,
+                            fontSize = 13.5.sp,
                             fontWeight = FontWeight.Medium,
                             color = bodyTextColor,
                             textAlign = TextAlign.Center,
-                            lineHeight = 18.sp
+                            lineHeight = 19.sp
                         )
 
                         // Botones de Acción
                         Column(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             // 1. Crear mi propio negocio (si está disponible)
                             if (onCrearNegocio != null) {
@@ -229,7 +203,7 @@ fun PantallaEsperandoAceptacion(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(TokeMedidas.BotonAltura),
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(9999.dp),
                                     color = paleta.verde,
                                     shadowElevation = 0.dp
                                 ) {
@@ -242,12 +216,12 @@ fun PantallaEsperandoAceptacion(
                                             imageVector = Icons.Default.Add,
                                             contentDescription = null,
                                             tint = paleta.verdeTexto,
-                                            modifier = Modifier.size(16.dp)
+                                            modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = stringResource(R.string.pausado_crear_propio),
-                                            fontSize = 14.sp,
+                                            fontSize = 15.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = paleta.verdeTexto
                                         )
@@ -261,7 +235,7 @@ fun PantallaEsperandoAceptacion(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(TokeMedidas.BotonAltura),
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(9999.dp),
                                 color = cardBg,
                                 border = BorderStroke(1.dp, cardBorder)
                             ) {
@@ -274,12 +248,12 @@ fun PantallaEsperandoAceptacion(
                                         imageVector = Icons.Default.Refresh,
                                         contentDescription = null,
                                         tint = titleColor,
-                                        modifier = Modifier.size(15.dp)
+                                        modifier = Modifier.size(17.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = stringResource(R.string.espera_cancelar),
-                                        fontSize = 14.sp,
+                                        fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = titleColor
                                     )
@@ -296,11 +270,11 @@ fun PantallaEsperandoAceptacion(
                                 painter = painterResource(id = R.drawable.ic_schedule),
                                 contentDescription = null,
                                 tint = bodyTextColor,
-                                modifier = Modifier.size(13.dp)
+                                modifier = Modifier.size(14.dp)
                             )
                             Text(
                                 text = stringResource(R.string.espera_nota_ayuda),
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = bodyTextColor,
                                 textAlign = TextAlign.Center
@@ -318,7 +292,7 @@ fun PantallaEsperandoAceptacion(
                         .fillMaxWidth()
                         .height(TokeMedidas.BotonAltura),
                     shape = RoundedCornerShape(9999.dp),
-                    color = paleta.textoPrincipal,
+                    color = paleta.rojo,
                 ) {
                     Row(
                         modifier = Modifier.fillMaxSize(),
@@ -328,7 +302,7 @@ fun PantallaEsperandoAceptacion(
                         Icon(
                             painter = painterResource(id = R.drawable.ic_logout),
                             contentDescription = null,
-                            tint = paleta.fondo,
+                            tint = Color.White,
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -336,7 +310,7 @@ fun PantallaEsperandoAceptacion(
                             text = stringResource(R.string.dialogo_cerrar_confirmar),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = paleta.fondo
+                            color = Color.White
                         )
                     }
                 }

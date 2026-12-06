@@ -237,15 +237,38 @@ object SupabaseAuthBridge {
             }
         }
 
-    /** Solicita OTP para registro en pasos. */
-    suspend fun solicitarOtpRegistro(email: String): Result<Unit> = runCatching {
-        // Genera una contraseña temporal segura de alta entropía para la fase previa a confirmación OTP
+    /**
+     * Solicita OTP para registro en pasos.
+     * Si el correo ya existe en Supabase Auth, reenvía el correo de confirmación (tipo signup)
+     * sin exponer que la cuenta ya estaba registrada.
+     */
+    suspend fun solicitarOtpRegistro(email: String): Result<Unit> {
+        val emailLimpiado = email.trim()
         val tempPassword = UUID.randomUUID().toString() + "A1!"
-        SupabaseClientProvider.supabase.auth.signUpWith(Email) {
-            this.email = email.trim()
-            this.password = tempPassword
+        val registro = runCatching {
+            SupabaseClientProvider.supabase.auth.signUpWith(Email) {
+                this.email = emailLimpiado
+                this.password = tempPassword
+            }
         }
+        if (registro.isSuccess) return Result.success(Unit)
+
+        val err = registro.exceptionOrNull()
+        if (esCorreoYaExistente(err)) {
+            val reenvio = runCatching {
+                SupabaseClientProvider.supabase.auth.resendEmail(OtpType.Email.SIGNUP, emailLimpiado)
+            }
+            val errReenvio = reenvio.exceptionOrNull()
+            if (errReenvio != null && esErrorDeRed(errReenvio)) {
+                return Result.failure(errReenvio)
+            }
+            return Result.success(Unit)
+        }
+        return Result.failure(err ?: Exception("No se pudo iniciar el registro"))
     }
+
+    internal fun esCorreoYaExistente(cause: Throwable?): Boolean =
+        AuthErrorUtils.esCorreoYaExistente(cause)
 
     /** Verifica el OTP de confirmación de registro ingresado por el usuario. */
     suspend fun verificarOtpRegistro(email: String, token: String): Result<Unit> = runCatching {

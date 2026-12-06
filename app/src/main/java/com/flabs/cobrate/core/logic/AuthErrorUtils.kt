@@ -47,4 +47,13 @@ object AuthErrorUtils {
                str.contains("unknownhost") ||
                str.contains("ioexception")
     }
+
+    /** Indica si Supabase Auth rechazó el registro porque el correo ya existe. */
+    fun esCorreoYaExistente(cause: Throwable?): Boolean {
+        val msg = cause?.message?.lowercase() ?: return false
+        return msg.contains("already registered") ||
+            msg.contains("user_already_exists") ||
+            msg.contains("email_exists") ||
+            msg.contains("already exists")
+    }
 }

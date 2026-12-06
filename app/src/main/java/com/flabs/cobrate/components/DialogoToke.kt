@@ -58,7 +58,7 @@ fun DialogoToke(
     textoConfirmar: String,
     onConfirmar: () -> Unit,
     onCancelar: () -> Unit,
-    textoCancelar: String = "Cancelar",
+    textoCancelar: String? = "Cancelar",
     destructivo: Boolean = false,
     cargando: Boolean = false,
     confirmarHabilitado: Boolean = true,
@@ -112,7 +112,9 @@ fun DialogoToke(
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        BotonDialogo(paleta, textoCancelar, principal = false, destructivo = false, habilitado = !cargando, Modifier.weight(1f), onCancelar)
+                        if (textoCancelar != null) {
+                            BotonDialogo(paleta, textoCancelar, principal = false, destructivo = false, habilitado = !cargando, Modifier.weight(1f), onCancelar)
+                        }
                         BotonDialogo(paleta, textoConfirmar, principal = true, destructivo = destructivo, habilitado = confirmarHabilitado && !cargando, Modifier.weight(1f), onConfirmar, cargando)
                     }
                 }

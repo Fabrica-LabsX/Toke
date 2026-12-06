@@ -238,4 +238,48 @@ class P12VozDuenoTest {
         assertFalse(planDuenoLocal!!.publicarNotificacion)
         assertEquals("Pago confirmado en Yape de Juan P., 35.5 soles.", planDuenoLocal.frase)
     }
+
+    @Test
+    fun vozRapidaColaboradorEsPorNegocioYNoAfectaOtrosNegocios() {
+        val negocioA = "negocio-a"
+        val negocioB = "negocio-b"
+        val opA = yapeOp(id = "op-neg-a").copy(negocioId = negocioA)
+        val opB = yapeOp(id = "op-neg-b").copy(negocioId = negocioB)
+
+        val config = ConfiguracionDeVoz(
+            activada = true,
+            modo = ModoVoz.BASICO,
+            escucharMisCobros = true,
+        ).conActivadaParaNegocio(negocioA, false)
+
+        assertFalse(config.estaActivadaParaNegocio(negocioA))
+        assertTrue(config.estaActivadaParaNegocio(negocioB))
+
+        val planA = OperationNotifier.prepararPlanVoz(
+            configGuardada = config,
+            plan = Plan.PRO,
+            operacion = opA,
+            accion = AccionAvisoCobro.NOTIFICACION_Y_VOZ_COLABORADOR,
+            negocioVozActiva = true,
+        )
+        assertNull(planA?.frase)
+
+        val planB = OperationNotifier.prepararPlanVoz(
+            configGuardada = config,
+            plan = Plan.PRO,
+            operacion = opB,
+            accion = AccionAvisoCobro.NOTIFICACION_Y_VOZ_COLABORADOR,
+            negocioVozActiva = true,
+        )
+        assertEquals("Pago confirmado en Yape de Juan P., 35.5 soles.", planB?.frase)
+
+        val planDuenoB = OperationNotifier.prepararPlanVoz(
+            configGuardada = config,
+            plan = Plan.PRO,
+            operacion = opB,
+            accion = AccionAvisoCobro.SOLO_VOZ_DUENO,
+            negocioVozActiva = true,
+        )
+        assertEquals("Pago confirmado en Yape de Juan P., 35.5 soles.", planDuenoB?.frase)
+    }
 }

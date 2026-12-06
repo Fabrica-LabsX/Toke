@@ -26,8 +26,18 @@ data class ConfiguracionDeVoz(
     // Id del efecto de sonido seleccionado (null si no aplica).
     val efectoSonidoId: String? = null,
     // Interruptor exclusivo para cuentas dueñas: dicta cobros Yape detectados en este celular sin mostrar notificación.
-    val escucharMisCobros: Boolean = false
+    val escucharMisCobros: Boolean = false,
+    // Preferencia de "Avisar los pagos en voz alta" por negocio (no afecta a otros negocios).
+    val activadaPorNegocio: Map<String, Boolean> = emptyMap(),
 ) {
+    /** Indica si la voz rápida de colaborador está activada para [negocioId] (usa [activada] si no hay ajuste propio). */
+    fun estaActivadaParaNegocio(negocioId: String?): Boolean =
+        if (negocioId == null) activada else activadaPorNegocio[negocioId] ?: activada
+
+    /** Devuelve una copia actualizando solo el estado de voz rápida para [negocioId]. */
+    fun conActivadaParaNegocio(negocioId: String, valor: Boolean): ConfiguracionDeVoz =
+        copy(activadaPorNegocio = activadaPorNegocio + (negocioId to valor))
+
     companion object {
         val POR_DEFECTO = ConfiguracionDeVoz()
 

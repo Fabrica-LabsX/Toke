@@ -139,8 +139,13 @@ class BusinessViewModel : ViewModel() {
     // Única fuente de verdad desde el contexto central (C9).
     val negocioActualId: StateFlow<String?> = NegocioStore.negocioActivoId
 
-    private val _equipoVisible = MutableStateFlow<List<MiembroEquipo>>(emptyList())
-    val equipoVisible: StateFlow<List<MiembroEquipo>> = _equipoVisible.asStateFlow()
+    private val _equipoVisiblePorNegocio = MutableStateFlow<Map<String, List<MiembroEquipo>>>(emptyMap())
+    val equipoVisible: StateFlow<List<MiembroEquipo>> = combine(
+        negocioActualId,
+        _equipoVisiblePorNegocio,
+    ) { negId, mapa ->
+        if (negId == null) emptyList() else mapa[negId].orEmpty()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val ultimaCargaEquipoPorNegocio = ConcurrentHashMap<String, Long>()
     private val equipoEnVuelo = Collections.synchronizedSet(mutableSetOf<String>())
@@ -154,6 +159,7 @@ class BusinessViewModel : ViewModel() {
                     cargarEquipoDelNegocio(forzar = false)
                     _codigosActivos.value = cacheInvitaciones.leerVigentes(negId)
                 } else {
+                    _equipoVisiblePorNegocio.value = emptyMap()
                     _codigosActivos.value = emptyList()
                 }
             }
@@ -283,9 +289,10 @@ class BusinessViewModel : ViewModel() {
         negocioActualId,
         RelacionCuentaNegocioStore.relaciones,
         CuentaStore.cuentas,
-        _equipoVisible
-    ) { negocioId, todasLasRelaciones, cuentasCheadas, equipoVisible ->
+        _equipoVisiblePorNegocio
+    ) { negocioId, todasLasRelaciones, cuentasCheadas, equipoPorNegocio ->
         if (negocioId == null) return@combine emptyList()
+        val equipoVisible = equipoPorNegocio[negocioId].orEmpty()
 
         val relacionesTrabajador = todasLasRelaciones.filter {
             it.negocioId == negocioId &&
@@ -296,9 +303,10 @@ class BusinessViewModel : ViewModel() {
         val listaTrabajadores = if (relacionesTrabajador.isNotEmpty()) {
             relacionesTrabajador.map { rel ->
                 val cuenta = cuentasCheadas.find { it.id == rel.cuentaId }
+                val nombreEquipo = equipoVisible.find { it.cuentaId == rel.cuentaId }?.username
                 TrabajadorRealInfo(
                     cuentaId = rel.cuentaId,
-                    username = cuenta?.username ?: "Cargando...",
+                    username = cuenta?.username ?: nombreEquipo ?: "Cargando...",
                     estado = rel.estado
                 )
             }
@@ -316,7 +324,10 @@ class BusinessViewModel : ViewModel() {
         // Identificar cuentas faltantes para cargar nombres
         val idsFaltantes = listaTrabajadores
             .map { it.cuentaId }
-            .filter { id -> cuentasCheadas.none { it.id == id } }
+            .filter { id ->
+                cuentasCheadas.none { it.id == id } &&
+                    equipoVisible.none { it.cuentaId == id }
+            }
 
         if (idsFaltantes.isNotEmpty()) {
             cargarCuentasAgrupadas(idsFaltantes)
@@ -361,8 +372,13 @@ class BusinessViewModel : ViewModel() {
                             .distinct()
                             .filter { it !in cacheadas }
                         if (uids.isNotEmpty()) {
-                            cuentaRepo.obtenerVariosPorId(uids).onSuccess { listaCuentas ->
-                                listaCuentas.forEach { CuentaStore.upsert(it) }
+                            val cuentas = cuentaRepo.obtenerVariosPorId(uids).getOrNull().orEmpty()
+                            cuentas.forEach { CuentaStore.upsert(it) }
+                            val resueltos = cuentas.map { it.id }.toSet()
+                            if (uids.any { it !in resueltos }) {
+                                relacionRepo.equipoDeNegocio(negocioId).onSuccess { miembros ->
+                                    _equipoVisiblePorNegocio.value = _equipoVisiblePorNegocio.value + (negocioId to miembros)
+                                }
                             }
                         }
                     }.onFailure { err ->
@@ -385,7 +401,8 @@ class BusinessViewModel : ViewModel() {
         val negocioId = negocioActualId.value ?: return
         val ahora = System.currentTimeMillis()
         val ultima = ultimaCargaEquipoPorNegocio[negocioId] ?: 0L
-        if (!forzar && _equipoVisible.value.isNotEmpty() && (ahora - ultima) < 120_000L) {
+        val yaCargado = _equipoVisiblePorNegocio.value[negocioId]
+        if (!forzar && !yaCargado.isNullOrEmpty() && (ahora - ultima) < 120_000L) {
             com.flabs.cobrate.core.logic.SolicitudMetricas.registrarEvitadaPorCache("rpc/equipo_de_negocio")
             return
         }
@@ -395,7 +412,7 @@ class BusinessViewModel : ViewModel() {
                 relacionRepo.equipoDeNegocio(negocioId)
             }.onSuccess { miembros ->
                 ultimaCargaEquipoPorNegocio[negocioId] = System.currentTimeMillis()
-                _equipoVisible.value = miembros
+                _equipoVisiblePorNegocio.value = _equipoVisiblePorNegocio.value + (negocioId to miembros)
                 val cacheadas = CuentaStore.cuentas.value.map { it.id }.toSet()
                 val uids = (miembros.map { it.cuentaId } + listOfNotNull(negocio?.dueñoCuentaId))
                     .distinct()
@@ -415,15 +432,21 @@ class BusinessViewModel : ViewModel() {
         val realmenteFaltantes = ids.filter { it !in idsEnVuelo }
         if (realmenteFaltantes.isEmpty()) return
 
+        val negocioId = negocioActualId.value
         idsEnVuelo.addAll(realmenteFaltantes)
         viewModelScope.launch {
-            cuentaRepo.obtenerVariosPorId(realmenteFaltantes)
-                .onSuccess { cuentas ->
-                    cuentas.forEach { CuentaStore.upsert(it) }
+            try {
+                val cuentas = cuentaRepo.obtenerVariosPorId(realmenteFaltantes).getOrNull().orEmpty()
+                cuentas.forEach { CuentaStore.upsert(it) }
+                val resueltos = cuentas.map { it.id }.toSet()
+                if (negocioId != null && realmenteFaltantes.any { it !in resueltos }) {
+                    relacionRepo.equipoDeNegocio(negocioId).onSuccess { miembros ->
+                        _equipoVisiblePorNegocio.value = _equipoVisiblePorNegocio.value + (negocioId to miembros)
+                    }
                 }
-                .onFailure {
-                    idsEnVuelo.removeAll(realmenteFaltantes.toSet())
-                }
+            } finally {
+                idsEnVuelo.removeAll(realmenteFaltantes.toSet())
+            }
         }
     }
 
@@ -673,7 +696,9 @@ class BusinessViewModel : ViewModel() {
         }
 
         val resMiembros = runCatching { relacionRepo.equipoDeNegocio(negocioId) }.getOrNull()
-        resMiembros?.onSuccess { _equipoVisible.value = it }
+        resMiembros?.onSuccess { miembros ->
+            _equipoVisiblePorNegocio.value = _equipoVisiblePorNegocio.value + (negocioId to miembros)
+        }
 
         return Result.success(Unit)
     }
@@ -701,6 +726,66 @@ class BusinessViewModel : ViewModel() {
             return Result.success(Unit)
         }
         return Result.failure(resOps.exceptionOrNull() ?: Exception("Error al refrescar cobros"))
+    }
+
+    // ---- Cooldown de refresco manual (10s, solo Inicio y Operaciones) ----
+
+    private val ultimoRefrescoPorRuta = ConcurrentHashMap<String, Long>()
+    private val cooldownJobs = ConcurrentHashMap<String, kotlinx.coroutines.Job>()
+    private val _cooldownRefrescoSegundos = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val cooldownRefrescoSegundos: StateFlow<Map<String, Int>> = _cooldownRefrescoSegundos.asStateFlow()
+
+    fun segundosCooldownRestantes(
+        route: String,
+        ahoraMs: Long = System.currentTimeMillis(),
+    ): Int {
+        if (route !in RUTAS_CON_COOLDOWN_REFRESCO) return 0
+        val ultimo = ultimoRefrescoPorRuta[route] ?: return 0
+        val restanteMs = COOLDOWN_REFRESCO_MS - (ahoraMs - ultimo)
+        if (restanteMs <= 0L) return 0
+        return ((restanteMs + 999L) / 1000L).toInt()
+    }
+
+    /**
+     * Registra un refresco manual si [route] no está en cooldown.
+     * Devuelve false durante los 10s de cooldown para ignorar el tap sin mostrar error.
+     */
+    fun intentarIniciarRefresco(
+        route: String,
+        ahoraMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (route !in RUTAS_CON_COOLDOWN_REFRESCO) return true
+        if (segundosCooldownRestantes(route, ahoraMs) > 0) return false
+
+        ultimoRefrescoPorRuta[route] = ahoraMs
+        iniciarCuentaRegresivaCooldown(route)
+        return true
+    }
+
+    private fun iniciarCuentaRegresivaCooldown(route: String) {
+        cooldownJobs[route]?.cancel()
+        _cooldownRefrescoSegundos.value = _cooldownRefrescoSegundos.value + (route to 10)
+        cooldownJobs[route] = viewModelScope.launch {
+            while (isActive) {
+                delay(1000L)
+                val restante = segundosCooldownRestantes(route)
+                if (restante <= 0) {
+                    _cooldownRefrescoSegundos.value = _cooldownRefrescoSegundos.value - route
+                    break
+                } else {
+                    _cooldownRefrescoSegundos.value = _cooldownRefrescoSegundos.value + (route to restante)
+                }
+            }
+        }
+    }
+
+    companion object {
+        const val COOLDOWN_REFRESCO_MS = 10_000L
+        val RUTAS_CON_COOLDOWN_REFRESCO = setOf(
+            "inicio",
+            "historial_dueno",
+            "operaciones_trabajador",
+        )
     }
 }
 

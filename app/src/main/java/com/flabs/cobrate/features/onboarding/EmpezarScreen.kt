@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
@@ -110,6 +111,9 @@ fun EmpezarScreen(
             etiqueta = stringResource(R.string.empezar_modo_dueno),
             titulo = stringResource(R.string.empezar_soy_dueno),
             texto = stringResource(R.string.empezar_texto_dueno),
+            etiquetaFondo = paleta.verde,
+            etiquetaTexto = paleta.verdeTexto,
+            etiquetaConBorde = false,
         ) {
             Spacer(modifier = Modifier.height(TokeMedidas.EntreTituloYContenido))
             BotonAcceso(
@@ -129,6 +133,9 @@ fun EmpezarScreen(
             etiqueta = stringResource(R.string.empezar_modo_equipo),
             titulo = stringResource(R.string.empezar_tengo_codigo),
             texto = stringResource(R.string.empezar_texto_equipo),
+            etiquetaFondo = paleta.seleccionFondo,
+            etiquetaTexto = paleta.seleccionTexto,
+            etiquetaConBorde = false,
         ) {
             // Cuadro de código expandido
             Surface(
@@ -198,7 +205,9 @@ fun EmpezarScreen(
             BotonAcceso(
                 paleta = paleta,
                 texto = stringResource(R.string.empezar_unirme),
-                principal = codigoInput.isNotBlank(),
+                principal = false,
+                fondoPersonalizado = paleta.seleccionFondo,
+                textoPersonalizado = paleta.seleccionTexto,
                 onClick = {
                     focusManager.clearFocus()
                     if (codigoInput.isNotBlank()) {
@@ -227,7 +236,7 @@ fun EmpezarScreen(
             Surface(
                 onClick = onCerrarSesion,
                 shape = RoundedCornerShape(9999.dp),
-                color = paleta.textoPrincipal,
+                color = paleta.rojo,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(44.dp),
@@ -240,13 +249,13 @@ fun EmpezarScreen(
                     Icon(
                         painter = painterResource(id = TokeIcons.CerrarSesion),
                         contentDescription = null,
-                        tint = paleta.fondo,
+                        tint = Color.White,
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = stringResource(R.string.dialogo_cerrar_confirmar),
-                        color = paleta.fondo,
+                        color = Color.White,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Bold,
                     )

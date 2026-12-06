@@ -30,7 +30,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.flabs.cobrate.components.BilleteraColores
-import com.flabs.cobrate.components.IconoMetodoPago
 import com.flabs.cobrate.components.colorBilletera
 import com.flabs.cobrate.core.model.MetodoDeCobro
 import com.flabs.cobrate.ui.theme.PlusJakartaSans
@@ -89,20 +88,18 @@ private fun Chip(
         modifier = Modifier.height(TokeMedidas.ChipAltura),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp),
+            modifier = Modifier.padding(horizontal = if (elegido) 18.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (elegido) {
-                IconoMetodoPago(tipo = metodo.tipo, tamano = 26.dp)
-            } else {
+            if (!elegido) {
                 Box(
                     modifier = Modifier
                         .size(12.dp)
                         .clip(RoundedCornerShape(3.dp))
                         .background(colorMarca),
                 )
+                Spacer(modifier = Modifier.width(8.dp))
             }
-            Spacer(modifier = Modifier.width(8.dp))
             NombreMetodo(
                 metodo = metodo,
                 estilo = TextStyle(

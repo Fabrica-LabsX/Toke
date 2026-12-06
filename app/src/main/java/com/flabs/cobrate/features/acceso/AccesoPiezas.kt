@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -55,14 +56,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.flabs.cobrate.R
@@ -81,6 +85,9 @@ fun AccesoFondo(
     paleta: TokePaleta,
     horizontal: Alignment.Horizontal = Alignment.Start,
     esDesplazable: Boolean = true,
+    espaciadoFijo: Dp = 8.dp,
+    paddingHorizontalFijo: Dp = 16.dp,
+    paddingVerticalFijo: Dp = 12.dp,
     pie: (@Composable ColumnScope.() -> Unit)? = null, // botón fijo al pie, fuera del scroll
     contenido: @Composable ColumnScope.() -> Unit,
 ) {
@@ -114,9 +121,9 @@ fun AccesoFondo(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = paddingHorizontalFijo, vertical = paddingVerticalFijo),
                 horizontalAlignment = horizontal,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(espaciadoFijo),
             ) {
                 contenido()
                 if (pie != null) Column(
@@ -194,11 +201,12 @@ fun TituloAcceso(
     titulo: String,
     subtitulo: String? = null,
     centrado: Boolean = false,
+    compacto: Boolean = false,
 ) {
     val alineacion = if (centrado) TextAlign.Center else TextAlign.Start
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compacto) 3.dp else 6.dp),
         horizontalAlignment = if (centrado) Alignment.CenterHorizontally else Alignment.Start,
     ) {
         Text(
@@ -206,7 +214,7 @@ fun TituloAcceso(
             style = TextStyle(
                 fontFamily = PlusJakartaSans,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 26.sp,
+                fontSize = if (compacto) 22.sp else 26.sp,
                 letterSpacing = (-0.5).sp,
             ),
             color = paleta.textoPrincipal,
@@ -218,8 +226,8 @@ fun TituloAcceso(
                 style = TextStyle(
                     fontFamily = PlusJakartaSans,
                     fontWeight = FontWeight.Medium,
-                    fontSize = 15.sp,
-                    lineHeight = 22.sp,
+                    fontSize = if (compacto) 13.5.sp else 15.sp,
+                    lineHeight = if (compacto) 18.sp else 22.sp,
                 ),
                 color = paleta.textoSecundario,
                 textAlign = alineacion,
@@ -240,19 +248,24 @@ fun CampoAcceso(
     esPassword: Boolean = false,
     visible: Boolean = false,
     onAlternarVisible: () -> Unit = {},
+    compacto: Boolean = false,
 ) {
     var enfocado by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(if (compacto) 4.dp else 6.dp)) {
         Text(
             text = etiqueta,
-            style = TextStyle(fontFamily = PlusJakartaSans, fontWeight = FontWeight.SemiBold, fontSize = 13.sp),
+            style = TextStyle(
+                fontFamily = PlusJakartaSans,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = if (compacto) 12.sp else 13.sp,
+            ),
             color = paleta.textoSecundario,
         )
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = paleta.tarjeta,
             border = BorderStroke(if (enfocado) 2.dp else 1.dp, if (enfocado) paleta.verde else paleta.bordeControl),
-            modifier = Modifier.fillMaxWidth().height(51.dp),
+            modifier = Modifier.fillMaxWidth().height(if (compacto) 44.dp else 51.dp),
         ) {
             Row14(paleta = paleta, esPassword = esPassword, visible = visible, onAlternarVisible = onAlternarVisible) {
                 BasicTextField(
@@ -264,7 +277,7 @@ fun CampoAcceso(
                     textStyle = TextStyle(
                         fontFamily = PlusJakartaSans,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 16.sp,
+                        fontSize = if (compacto) 15.sp else 16.sp,
                         color = paleta.textoPrincipal,
                     ),
                     cursorBrush = SolidColor(paleta.verde),
@@ -273,7 +286,7 @@ fun CampoAcceso(
                         if (valor.isEmpty()) {
                             Text(
                                 text = placeholder,
-                                style = TextStyle(fontFamily = PlusJakartaSans, fontSize = 16.sp),
+                                style = TextStyle(fontFamily = PlusJakartaSans, fontSize = if (compacto) 15.sp else 16.sp),
                                 color = paleta.textoSecundario,
                                 maxLines = 1,
                             )
@@ -325,21 +338,28 @@ fun BotonAcceso(
     texto: String,
     principal: Boolean,
     altura: androidx.compose.ui.unit.Dp = TokeMedidas.BotonAltura,
+    fondoPersonalizado: Color? = null,
+    textoPersonalizado: Color? = null,
     onClick: () -> Unit,
 ) {
     val pulso = rememberPulsacion()
+    val fondo = fondoPersonalizado ?: if (principal) paleta.verde else paleta.tarjeta
+    val colorTexto = textoPersonalizado ?: if (principal) paleta.verdeTexto else paleta.textoPrincipal
     Surface(
         onClick = onClick,
         interactionSource = pulso.fuente,
         shape = RoundedCornerShape(9999.dp),
-        color = if (principal) paleta.verde else paleta.tarjeta,
-        border = if (principal) null else BorderStroke(1.dp, paleta.bordeControl),
+        color = fondo,
+        border = if (principal || fondoPersonalizado != null) null else BorderStroke(1.dp, paleta.bordeControl),
         modifier = Modifier
             .fillMaxWidth()
             .height(altura)
             .then(pulso.modificador),
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
             Text(
                 text = texto,
                 style = TextStyle(
@@ -347,8 +367,9 @@ fun BotonAcceso(
                     fontWeight = FontWeight.Bold,
                     fontSize = if (altura < 46.dp) 14.5.sp else 16.sp,
                 ),
-                color = if (principal) paleta.verdeTexto else paleta.textoPrincipal,
+                color = colorTexto,
                 maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
         }
     }
@@ -356,11 +377,25 @@ fun BotonAcceso(
 
 /** Enlace de texto. [sobrio] lo pinta en el color del texto (como "¿Olvidaste tu contraseña?"). */
 @Composable
-fun EnlaceAcceso(paleta: TokePaleta, texto: String, onClick: () -> Unit, sobrio: Boolean = false) {
-    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+fun EnlaceAcceso(
+    paleta: TokePaleta,
+    texto: String,
+    onClick: () -> Unit,
+    sobrio: Boolean = false,
+    compacto: Boolean = false,
+) {
+    TextButton(
+        onClick = onClick,
+        contentPadding = if (compacto) PaddingValues(horizontal = 8.dp, vertical = 2.dp) else PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        modifier = if (compacto) Modifier.fillMaxWidth().defaultMinSize(minHeight = 32.dp) else Modifier.fillMaxWidth(),
+    ) {
         Text(
             text = texto,
-            style = TextStyle(fontFamily = PlusJakartaSans, fontWeight = FontWeight.Bold, fontSize = 14.sp),
+            style = TextStyle(
+                fontFamily = PlusJakartaSans,
+                fontWeight = FontWeight.Bold,
+                fontSize = if (compacto) 13.5.sp else 14.sp,
+            ),
             color = if (sobrio) paleta.textoPrincipal else paleta.enlaceVerde,
         )
     }
@@ -371,29 +406,65 @@ fun EspacioAcceso(alto: Int) = Spacer(modifier = Modifier.height(alto.dp))
 
 /** Aviso con título y texto corto, para explicar algo antes de que la persona siga. */
 @Composable
-fun AvisoAcceso(paleta: TokePaleta, titulo: String, texto: String) {
+fun AvisoAcceso(
+    paleta: TokePaleta,
+    titulo: String,
+    texto: String,
+    textoAnotado: AnnotatedString? = null,
+    fondoColor: Color = paleta.tarjeta,
+    tituloColor: Color = paleta.textoPrincipal,
+    textoColor: Color = paleta.textoSecundario,
+    conBorde: Boolean = true,
+    radio: Dp = 18.dp,
+    compacto: Boolean = false,
+) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = paleta.tarjeta,
-        border = BorderStroke(1.dp, paleta.borde),
+        shape = RoundedCornerShape(radio),
+        color = fondoColor,
+        border = if (conBorde) BorderStroke(1.dp, paleta.borde) else null,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = titulo,
-                style = TextStyle(fontFamily = PlusJakartaSans, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp),
-                color = paleta.textoPrincipal,
-            )
-            Text(
-                text = texto,
-                style = TextStyle(
-                    fontFamily = PlusJakartaSans,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 13.5.sp,
-                    lineHeight = 19.sp,
-                ),
-                color = paleta.textoSecundario,
-            )
+        Column(
+            modifier = Modifier.padding(
+                horizontal = if (compacto) 12.dp else 14.dp,
+                vertical = if (compacto) 10.dp else 14.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(if (compacto) 3.dp else 4.dp),
+        ) {
+            if (titulo.isNotEmpty()) {
+                Text(
+                    text = titulo,
+                    style = TextStyle(
+                        fontFamily = PlusJakartaSans,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = if (compacto) 13.5.sp else 15.sp,
+                    ),
+                    color = tituloColor,
+                )
+            }
+            if (textoAnotado != null) {
+                Text(
+                    text = textoAnotado,
+                    style = TextStyle(
+                        fontFamily = PlusJakartaSans,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = if (compacto) 12.5.sp else 13.5.sp,
+                        lineHeight = if (compacto) 17.sp else 19.sp,
+                    ),
+                    color = textoColor,
+                )
+            } else {
+                Text(
+                    text = texto,
+                    style = TextStyle(
+                        fontFamily = PlusJakartaSans,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = if (compacto) 12.5.sp else 13.5.sp,
+                        lineHeight = if (compacto) 17.sp else 19.sp,
+                    ),
+                    color = textoColor,
+                )
+            }
         }
     }
 }

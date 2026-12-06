@@ -178,11 +178,11 @@ fun BusinessStatsScreen(
         if (!puedeExportar) {
             com.flabs.cobrate.components.BotonProBloqueado(
                 paleta = paleta,
-                texto = "Exportar en Excel (0/3 cuota semanal alcanzada)",
+                texto = "Exportar Excel (0/3 esta semana)",
                 onClick = onIrAPlanes,
             )
         } else {
-            val etiqueta = if (esPro) "Exportar en Excel" else "Exportar en Excel ($cuotaRestante/3 disponibles esta semana)"
+            val etiqueta = if (esPro) "Exportar en Excel" else "Exportar Excel ($cuotaRestante/3 esta semana)"
             BotonAcceso(paleta, etiqueta, principal = true) { elegirParaExportar = true }
         }
     }

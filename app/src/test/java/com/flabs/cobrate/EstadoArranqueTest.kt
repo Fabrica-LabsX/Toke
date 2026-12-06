@@ -104,4 +104,22 @@ class EstadoArranqueTest {
             ),
         )
     }
+
+    @Test
+    fun relacionSolicitadaConNegocioVisible_muestraEsperandoAceptacionYNoCargando() {
+        assertEquals(
+            EstadoHubSinNegocio.ESPERANDO_ACEPTACION,
+            EstadoArranque.evaluarHubSinNegocio(
+                estaCargandoGlobal = false,
+                negociosStoreListo = true,
+                relacionesStoreListo = true,
+                estadoSync = EstadoSincronizacionRemota.EXITO,
+                hayNegociosVisibles = true,
+                tieneRelacionSolicitada = true,
+                tieneRelacionPausada = false,
+                tieneRelacionRechazada = false,
+                tieneRelacionActiva = false,
+            ),
+        )
+    }
 }

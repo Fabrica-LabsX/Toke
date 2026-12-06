@@ -28,6 +28,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -80,6 +81,9 @@ fun VoiceSettingsScreen(
     val sesionActual by CuentaStore.sesionActual.collectAsState()
     val negocios by NegocioStore.negocios.collectAsState()
     val negocioActivoId by NegocioStore.negocioActivoId.collectAsState()
+    LaunchedEffect(negocioActivoId) {
+        negocioActivoId?.let { NegocioStore.refrescarNegocio(it) }
+    }
     val negocioActivo = remember(negocios, negocioActivoId) {
         negocios.find { it.id == negocioActivoId }
     }

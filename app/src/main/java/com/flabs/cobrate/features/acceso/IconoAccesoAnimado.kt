@@ -43,6 +43,7 @@ fun IconoAccesoAnimado(
     modifier: Modifier = Modifier,
     tamano: Int = 88,
     balanceo: Boolean = false,
+    factorHalo: Float = 1.7f,
 ) {
     val entrada = remember { Animatable(0.6f) }
     LaunchedEffect(Unit) { entrada.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 260f)) }
@@ -54,7 +55,7 @@ fun IconoAccesoAnimado(
 
     Box(
         modifier = modifier
-            .size((tamano * 1.7f).dp)
+            .size((tamano * factorHalo).dp)
             .drawBehind {
                 // Aro que sale de la loseta y se desvanece.
                 drawCircle(
