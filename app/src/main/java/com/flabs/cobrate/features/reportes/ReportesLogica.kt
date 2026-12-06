@@ -124,7 +124,7 @@ object ReportesLogica {
                     if (op == null) {
                         Celda.Texto("")
                     } else {
-                        val usuario = op.trabajadorAsignadoId?.let { nombres[it] }
+                        val usuario = op.trabajadorAsignadoId?.let { nombres[it] ?: "Trabajador asignado" }
                             ?: if (asignacionHabilitada) "Sin asignar" else "Recibido"
                         Celda.Texto("$usuario ${formatearMontoCorto(op.monto)}")
                     }

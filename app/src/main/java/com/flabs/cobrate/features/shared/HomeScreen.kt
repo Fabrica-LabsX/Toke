@@ -192,6 +192,8 @@ private fun HomeScreenContent(
     val alertas by AlertaStore.alertas.collectAsState()
     val sesionActual by CuentaStore.sesionActual.collectAsState()
     val trabajadoresReales by businessViewModel.trabajadoresReales.collectAsState()
+    val equipoVisible by businessViewModel.equipoVisible.collectAsState()
+    val cuentas by CuentaStore.cuentas.collectAsState()
 
     val rolActivo by negocioViewModel.rolActivo.collectAsState()
     val rolEfectivo by negocioViewModel.rolEfectivo.collectAsState()
@@ -276,19 +278,15 @@ private fun HomeScreenContent(
         else operaciones.filter { it.negocioId == negocio.id && it.estado == EstadoOperacion.SIN_ASIGNAR }
     }
 
-    val resolverNombreAsignado = remember(esTrabajador, sesionActual, trabajadoresReales) {
+    val resolverNombreAsignado = remember(sesionActual, trabajadoresReales, equipoVisible, cuentas) {
         { op: Operacion ->
-            if (op.estado == EstadoOperacion.SIN_ASIGNAR) {
-                null
-            } else if (esTrabajador) {
-                if (op.trabajadorAsignadoId != null && op.trabajadorAsignadoId == sesionActual?.id) {
-                    sesionActual?.username
-                } else {
-                    null
-                }
-            } else {
-                trabajadoresReales.find { it.cuentaId == op.trabajadorAsignadoId }?.username
-            }
+            com.flabs.cobrate.features.operaciones.ResolverAutorCobro.nombreParaOperacion(
+                operacion = op,
+                sesionActual = sesionActual,
+                trabajadoresReales = trabajadoresReales,
+                equipoVisible = equipoVisible,
+                cuentas = cuentas,
+            )
         }
     }
 

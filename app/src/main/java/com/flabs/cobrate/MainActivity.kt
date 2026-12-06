@@ -581,6 +581,7 @@ fun CobrateApp() {
                         Routes.INICIO -> {
                             val r1 = CuentaStore.sincronizarDatos(uid)
                             businessViewModel.cargarMetodos()
+                            businessViewModel.cargarEquipoDelNegocio(forzar = true)
                             r1
                         }
                         Routes.HISTORIAL_DUENO, Routes.OPERACIONES_TRABAJADOR -> {

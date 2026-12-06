@@ -29,6 +29,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.flabs.cobrate.core.data.CuentaStore
 import com.flabs.cobrate.core.data.InMemoryOperationStore
 import com.flabs.cobrate.core.data.NegocioStore
 import com.flabs.cobrate.core.data.RelacionCuentaNegocioStore
@@ -59,6 +60,9 @@ fun DetalleOperacionScreen(
     val operaciones by InMemoryOperationStore.operaciones.collectAsState()
     val negocios by NegocioStore.negocios.collectAsState()
     val trabajadoresReales by businessViewModel.trabajadoresReales.collectAsState()
+    val equipoVisible by businessViewModel.equipoVisible.collectAsState()
+    val cuentas by CuentaStore.cuentas.collectAsState()
+    val sesionActual by CuentaStore.sesionActual.collectAsState()
     val relaciones by RelacionCuentaNegocioStore.relaciones.collectAsState()
 
     val operacion = remember(operaciones, operacionId) { operaciones.find { it.id == operacionId } }
@@ -98,15 +102,20 @@ fun DetalleOperacionScreen(
         }
         val asignacionHabilitada = rememberAsignacionHabilitada()
         val detalle = remember(
-            operacion, negocios, tituloNotificacion, trabajadoresActivos, trabajadoresReales, asignacionHabilitada,
+            operacion, negocios, tituloNotificacion, trabajadoresActivos, trabajadoresReales, equipoVisible, cuentas, sesionActual, asignacionHabilitada,
         ) {
             ConstructorDetalleOperacion.construir(
                 operacion = operacion,
                 nombreNegocio = negocios.find { it.id == operacion.negocioId }?.nombre,
                 tituloNotificacion = tituloNotificacion,
                 trabajadoresActivos = trabajadoresActivos,
-                nombreTrabajador = trabajadoresReales
-                    .find { it.cuentaId == operacion.trabajadorAsignadoId }?.username,
+                nombreTrabajador = com.flabs.cobrate.features.operaciones.ResolverAutorCobro.nombreSiConocido(
+                    trabajadorAsignadoId = operacion.trabajadorAsignadoId,
+                    sesionActual = sesionActual,
+                    trabajadoresReales = trabajadoresReales,
+                    equipoVisible = equipoVisible,
+                    cuentas = cuentas,
+                ),
                 asignacionHabilitada = asignacionHabilitada,
             )
         }

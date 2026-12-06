@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.delay
@@ -149,18 +150,51 @@ class BusinessViewModel : ViewModel() {
 
     private val ultimaCargaEquipoPorNegocio = ConcurrentHashMap<String, Long>()
     private val equipoEnVuelo = Collections.synchronizedSet(mutableSetOf<String>())
+    private val cuentasConsultadas = Collections.synchronizedSet(mutableSetOf<String>())
     private val cacheInvitaciones = CacheInvitacionesPorNegocio()
 
     init {
         viewModelScope.launch {
-            negocioActualId.collect { negId ->
+            combine(negocioActualId, CuentaStore.sesionActual) { negId, sesion ->
+                negId to sesion?.id
+            }.distinctUntilChanged().collect { (negId, cuentaId) ->
                 com.flabs.cobrate.features.planes.PlanStore.refrescar(negId, forzar = false)
                 if (negId != null) {
-                    cargarEquipoDelNegocio(forzar = false)
+                    if (cuentaId != null) {
+                        cargarEquipoDelNegocio(forzar = false)
+                    }
                     _codigosActivos.value = cacheInvitaciones.leerVigentes(negId)
                 } else {
                     _equipoVisiblePorNegocio.value = emptyMap()
                     _codigosActivos.value = emptyList()
+                }
+            }
+        }
+        viewModelScope.launch {
+            combine(
+                negocioActualId,
+                InMemoryOperationStore.operaciones,
+                CuentaStore.cuentas,
+                _equipoVisiblePorNegocio,
+            ) { negId, ops, cuentasCacheadas, equipoPorNegocio ->
+                if (negId == null) emptyList()
+                else {
+                    val equipo = equipoPorNegocio[negId].orEmpty()
+                    ops.asSequence()
+                        .filter { it.negocioId == negId }
+                        .mapNotNull { it.trabajadorAsignadoId }
+                        .distinct()
+                        .filter { id ->
+                            id !in cuentasConsultadas &&
+                                cuentasCacheadas.none { it.id == id } &&
+                                equipo.none { it.cuentaId == id }
+                        }
+                        .toList()
+                }
+            }.distinctUntilChanged().collect { idsFaltantes ->
+                if (idsFaltantes.isNotEmpty()) {
+                    cuentasConsultadas.addAll(idsFaltantes)
+                    cargarCuentasAgrupadas(idsFaltantes)
                 }
             }
         }
@@ -300,26 +334,31 @@ class BusinessViewModel : ViewModel() {
             com.flabs.cobrate.features.equipo.FiltroEquipo.apareceEnEquipo(it.estado)
         }
 
-        val listaTrabajadores = if (relacionesTrabajador.isNotEmpty()) {
-            relacionesTrabajador.map { rel ->
-                val cuenta = cuentasCheadas.find { it.id == rel.cuentaId }
-                val nombreEquipo = equipoVisible.find { it.cuentaId == rel.cuentaId }?.username
-                TrabajadorRealInfo(
-                    cuentaId = rel.cuentaId,
-                    username = cuenta?.username ?: nombreEquipo ?: "Cargando...",
-                    estado = rel.estado
-                )
+        val porCuenta = LinkedHashMap<String, TrabajadorRealInfo>()
+        relacionesTrabajador.forEach { rel ->
+            val cuenta = cuentasCheadas.find { it.id == rel.cuentaId }
+            val nombreEquipo = equipoVisible.find { it.cuentaId == rel.cuentaId }?.username
+            porCuenta[rel.cuentaId] = TrabajadorRealInfo(
+                cuentaId = rel.cuentaId,
+                username = cuenta?.username ?: nombreEquipo ?: "Cargando...",
+                estado = rel.estado
+            )
+        }
+        equipoVisible
+            .filter {
+                it.rol == RolCuentaNegocio.TRABAJADOR &&
+                    com.flabs.cobrate.features.equipo.FiltroEquipo.apareceEnEquipo(it.estado) &&
+                    it.cuentaId !in porCuenta
             }
-        } else {
-            equipoVisible.filter { it.rol == RolCuentaNegocio.TRABAJADOR }.map { m ->
+            .forEach { m ->
                 val cuenta = cuentasCheadas.find { it.id == m.cuentaId }
-                TrabajadorRealInfo(
+                porCuenta[m.cuentaId] = TrabajadorRealInfo(
                     cuentaId = m.cuentaId,
                     username = cuenta?.username ?: m.username,
                     estado = m.estado
                 )
             }
-        }
+        val listaTrabajadores = porCuenta.values.toList()
 
         // Identificar cuentas faltantes para cargar nombres
         val idsFaltantes = listaTrabajadores
