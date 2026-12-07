@@ -117,6 +117,7 @@ class BusinessViewModel : ViewModel() {
     private val relacionRepo = RelacionCuentaNegocioRepository()
     private val cuentaRepo = CuentaRepository()
     private val invitacionRepo = InvitacionRepository()
+    private val operacionRepo = OperacionRepository()
 
     // ---- Códigos de invitación activos y Solicitudes (CAPA 45) ----
     private val _codigosActivos = MutableStateFlow<List<InvitacionTrabajador>>(emptyList())
@@ -632,6 +633,36 @@ class BusinessViewModel : ViewModel() {
                 }
             }.onFailure { err ->
                 LogSeguro.w("TokeEquipo", "Error al cargar códigos activos", err)
+            }
+        }
+    }
+
+    fun reclamarOperacion(operacionId: String) {
+        val negId = negocioActualId.value ?: return
+        val opValida = operaciones.value.find {
+            it.id == operacionId &&
+                it.negocioId == negId &&
+                it.estado == com.flabs.cobrate.core.model.EstadoOperacion.SIN_ASIGNAR
+        }
+        if (opValida == null) {
+            FeedbackManager.showErrorMessage("Operación no válida para asignación")
+            return
+        }
+
+        viewModelScope.launch {
+            InMemoryOperationStore.invalidarReconciliacion(negId)
+            FeedbackManager.setLoading(true, "Asignando cobro...")
+            val result = operacionRepo.reclamar(operacionId)
+            FeedbackManager.setLoading(false)
+            result.onSuccess { resultado ->
+                if (resultado.exito) {
+                    InMemoryOperationStore.refrescarUna(operacionId)
+                    FeedbackManager.showSuccess("Cobro asignado a tu nombre.")
+                } else {
+                    FeedbackManager.showErrorMessage(resultado.mensaje)
+                }
+            }.onFailure {
+                FeedbackManager.showError(it)
             }
         }
     }

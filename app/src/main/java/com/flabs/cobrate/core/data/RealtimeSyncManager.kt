@@ -79,6 +79,7 @@ internal object RealtimeSyncManager {
     // Canales de relaciones administrados por RealtimeSyncManager
     private val managedChannels = mutableMapOf<String, RealtimeChannel>()
     private val managedResubscribeJobs = mutableMapOf<String, Job>()
+    private val negociosSinRealtime = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private var negociosConfigurados: Set<String> = emptySet()
 
     // CAPA 6-FIX: Aislamiento de sesión para evitar contaminación A -> B.
@@ -296,21 +297,22 @@ internal object RealtimeSyncManager {
         val uid = activeSessionUid
         if (uid != null) {
             val chRel = synchronized(managedChannels) { managedChannels["relaciones_$uid"] }
-            if (chRel == null || chRel.status.value != RealtimeChannel.Status.SUBSCRIBED) {
+            if (chRel == null || chRel.status.value == RealtimeChannel.Status.UNSUBSCRIBED) {
                 resuscribirCanalRelacion("relaciones_$uid") { escucharRelacionesCuenta(context) }
             }
             val negociosDueno = NegocioStore.negocios.value.filter { it.dueñoCuentaId == uid && it.id in target }
             negociosDueno.forEach { neg ->
                 val key = "relaciones_negocio_${neg.id}"
                 val chNeg = synchronized(managedChannels) { managedChannels[key] }
-                if (chNeg == null || chNeg.status.value != RealtimeChannel.Status.SUBSCRIBED) {
+                if (chNeg == null || chNeg.status.value == RealtimeChannel.Status.UNSUBSCRIBED) {
                     resuscribirCanalRelacion(key) { escucharRelacionesDelNegocio(neg.id) }
                 }
             }
             target.forEach { negocioId ->
+                if (negocioId in negociosSinRealtime) return@forEach
                 val key = "negocio_$negocioId"
                 val chNeg = synchronized(managedChannels) { managedChannels[key] }
-                if (chNeg == null || chNeg.status.value != RealtimeChannel.Status.SUBSCRIBED) {
+                if (chNeg == null || chNeg.status.value == RealtimeChannel.Status.UNSUBSCRIBED) {
                     resuscribirCanalRelacion(key) { escucharNegocio(negocioId) }
                 }
             }
@@ -345,7 +347,9 @@ internal object RealtimeSyncManager {
         ultimoTokenRealtime = token
         OperacionesRealtimeListener.actualizarAuth(token)
         MetodoDeCobroRealtimeListener.actualizarAuth(token)
-        val snapshotManaged = synchronized(managedChannels) { managedChannels.values.toList() }
+        val snapshotManaged = synchronized(managedChannels) {
+            managedChannels.values.filter { it.status.value == RealtimeChannel.Status.SUBSCRIBED }
+        }
         snapshotManaged.forEach { ch ->
             runCatching { ch.updateAuth(token) }
         }
@@ -372,6 +376,7 @@ internal object RealtimeSyncManager {
         activeSessionUid = null
         ultimoTokenRealtime = null
         negociosConfigurados = emptySet()
+        negociosSinRealtime.clear()
         synchronized(managedChannels) {
             managedResubscribeJobs.values.forEach { it.cancel() }
             managedResubscribeJobs.clear()
@@ -389,8 +394,10 @@ internal object RealtimeSyncManager {
         scope = CoroutineScope(job + Dispatchers.IO)
 
         canalesACancelar.forEach { ch ->
-            runCatching { ch.unsubscribe() }.onFailure { e ->
-                LogSeguro.w(TAG, "Error al desuscribir canal administrado", e)
+            if (ch.status.value != RealtimeChannel.Status.UNSUBSCRIBED) {
+                runCatching { ch.unsubscribe() }.onFailure { e ->
+                    LogSeguro.w(TAG, "Error al desuscribir canal administrado", e)
+                }
             }
             runCatching { SupabaseClientProvider.supabase.realtime.removeChannel(ch) }
         }
@@ -411,6 +418,10 @@ internal object RealtimeSyncManager {
             is PostgresAction.Delete -> {
                 val id = action.oldRecord["id"]?.jsonPrimitive?.contentOrNull ?: return
                 val negocioId = action.oldRecord["negocio_id"]?.jsonPrimitive?.contentOrNull ?: return
+                if (negocioId !in negociosConfigurados) {
+                    LogSeguro.d(TAG, "Evento Realtime DELETE ignorado: negocio ${negocioId.take(8)} fuera de alcance")
+                    return
+                }
                 LogSeguro.d(TAG, "Evento Realtime DELETE aplicado a caché (${id.take(8)})")
                 InMemoryOperationStore.eliminarPorIdRemoto(id, negocioId)
                 return
@@ -418,6 +429,11 @@ internal object RealtimeSyncManager {
             is PostgresAction.Insert, is PostgresAction.Update -> {
                 val record = if (action is PostgresAction.Insert) action.record else (action as PostgresAction.Update).record
                 val id = record["id"]?.jsonPrimitive?.contentOrNull ?: return
+                val negocioIdRecord = record["negocio_id"]?.jsonPrimitive?.contentOrNull
+                if (negocioIdRecord != null && negocioIdRecord !in negociosConfigurados) {
+                    LogSeguro.d(TAG, "Evento Realtime ignorado: negocio ${negocioIdRecord.take(8)} fuera de alcance")
+                    return
+                }
                 val nuevoEstadoStr = record["estado"]?.jsonPrimitive?.contentOrNull ?: return
                 val nuevoTrabajadorId = record["trabajador_asignado_id"]?.jsonPrimitive?.contentOrNull
 
@@ -690,6 +706,9 @@ internal object RealtimeSyncManager {
                 val err = res.exceptionOrNull()
                 if (err is CancellationException) throw err
                 LogSeguro.w(TAG, "Error al suscribirse al canal ${key.take(24)} (intento=${intento + 1})", err)
+                if (key.startsWith("negocio_") && intento + 1 >= MAX_REINTENTOS_CANAL_RELACION) {
+                    negociosSinRealtime.add(key.removePrefix("negocio_"))
+                }
                 if (intento + 1 < MAX_REINTENTOS_CANAL_RELACION) {
                     delay(RealtimeBackoff.calcularDelayMs(intento))
                 }
@@ -719,7 +738,9 @@ internal object RealtimeSyncManager {
         }
         scope.launch {
             if (anterior != null) {
-                runCatching { anterior.unsubscribe() }
+                if (anterior.status.value != RealtimeChannel.Status.UNSUBSCRIBED) {
+                    runCatching { anterior.unsubscribe() }
+                }
                 runCatching { SupabaseClientProvider.supabase.realtime.removeChannel(anterior) }
             }
             if (validarSesion()) {

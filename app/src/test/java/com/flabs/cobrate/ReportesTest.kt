@@ -98,7 +98,7 @@ class ReportesTest {
     }
 
     @Test
-    fun sinAsignacionHabilitada_exportaSinAsignarComoRecibido() {
+    fun sinAsignacion_exportaColumnaAsignadoComoNOYPagadorEnBilletera() {
         val opSinAsignar = Operacion(
             id = "sa-1",
             negocioId = "n",
@@ -107,6 +107,7 @@ class ReportesTest {
             estado = EstadoOperacion.SIN_ASIGNAR,
             origen = OrigenOperacion.Detectada("e"),
             fechaHora = ms(2026, 11, 6, 9),
+            pagador = "Luis Walter",
         )
         val filas = ReportesLogica.filasExportacion(
             operaciones = listOf(opSinAsignar),
@@ -121,11 +122,12 @@ class ReportesTest {
             }
         }
         assertEquals("06/11/2026", filaOperacion[0])
-        assertEquals("Recibido S/18", filaOperacion[1])
+        assertEquals("Luis Walter S/18", filaOperacion[1])
+        assertEquals("NO", filaOperacion[2])
     }
 
     @Test
-    fun exportaEnFormatoMatrizFechaBilleteraYUsuarioMonto() {
+    fun exportaFechaRepetidaPorCobroPagadorMontoYColumnaAsignado() {
         val ops = listOf(
             Operacion(
                 id = "1",
@@ -136,6 +138,7 @@ class ReportesTest {
                 estado = EstadoOperacion.CONFIRMADA,
                 origen = OrigenOperacion.Detectada("e1"),
                 fechaHora = ms(2026, 11, 6, 9),
+                pagador = "Luis Walter",
             ),
             Operacion(
                 id = "2",
@@ -146,26 +149,36 @@ class ReportesTest {
                 estado = EstadoOperacion.CONFIRMADA,
                 origen = OrigenOperacion.Detectada("e2"),
                 fechaHora = ms(2026, 11, 6, 10),
+                pagador = "Maria Perez",
             ),
             Operacion(
                 id = "3",
                 negocioId = "n",
-                trabajadorAsignadoId = "u1",
+                trabajadorAsignadoId = null,
                 metodoPago = TipoMetodoCobro.PLIN,
                 monto = 20.0,
-                estado = EstadoOperacion.CONFIRMADA,
+                estado = EstadoOperacion.SIN_ASIGNAR,
                 origen = OrigenOperacion.Detectada("e3"),
                 fechaHora = ms(2026, 11, 6, 11),
+                pagador = "Carlos Diaz",
             ),
         )
         val nombres = mapOf("u1" to "Juan", "u2" to "Ana")
         val filas = ReportesLogica.filasExportacion(ops, nombres, utc)
-        // Encabezado: Fecha | Yape | Plin | Total (S/)
-        assertEquals(4, filas.size) // encabezado + 2 filas del día + total
-        assertEquals("Juan S/30", (filas[1][1] as com.flabs.cobrate.features.reportes.Celda.Texto).valor)
-        assertEquals("Juan S/20", (filas[1][2] as com.flabs.cobrate.features.reportes.Celda.Texto).valor)
-        assertEquals("", (filas[2][0] as com.flabs.cobrate.features.reportes.Celda.Texto).valor)
-        assertEquals("Ana S/15.50", (filas[2][1] as com.flabs.cobrate.features.reportes.Celda.Texto).valor)
+        // Encabezado: Fecha | Yape | Plin | ¿Asignado? | Total (S/)
+        assertEquals(5, filas.size) // encabezado + 3 cobros + total
+        assertEquals("¿Asignado?", (filas[0][3] as com.flabs.cobrate.features.reportes.Celda.Encabezado).valor)
+        assertEquals("06/11/2026", (filas[1][0] as com.flabs.cobrate.features.reportes.Celda.Texto).valor)
+        assertEquals("Luis Walter S/30", (filas[1][1] as com.flabs.cobrate.features.reportes.Celda.Texto).valor)
+        assertEquals("Juan", (filas[1][3] as com.flabs.cobrate.features.reportes.Celda.Texto).valor)
+
+        assertEquals("06/11/2026", (filas[2][0] as com.flabs.cobrate.features.reportes.Celda.Texto).valor)
+        assertEquals("Maria Perez S/15.50", (filas[2][1] as com.flabs.cobrate.features.reportes.Celda.Texto).valor)
+        assertEquals("Ana", (filas[2][3] as com.flabs.cobrate.features.reportes.Celda.Texto).valor)
+
+        assertEquals("06/11/2026", (filas[3][0] as com.flabs.cobrate.features.reportes.Celda.Texto).valor)
+        assertEquals("Carlos Diaz S/20", (filas[3][2] as com.flabs.cobrate.features.reportes.Celda.Texto).valor)
+        assertEquals("NO", (filas[3][3] as com.flabs.cobrate.features.reportes.Celda.Texto).valor)
     }
 
     @Test

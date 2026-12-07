@@ -307,7 +307,7 @@ internal object ResolucionNegocioCobro {
 
         val negociosConMetodoActivo = todosMisNegocios.mapNotNull { neg ->
             val metodos = metodosPorNegocio[neg.id].orEmpty()
-            val m = metodos.find { it.tipo == tipoMetodo && it.activo && !it.oculto }
+            val m = metodos.find { it.tipo == tipoMetodo && it.activo }
             if (m != null) neg to m else null
         }
 

@@ -88,10 +88,12 @@ object InMemoryOperationStore {
                     val newUid = cuenta?.id
                     if (newUid != currentSessionUid) {
                         currentSessionUid = newUid
+                        _operaciones.value = emptyList()
+                        _pendientesAsignacion.value = emptyList()
+                        _estadoLocalPorOperacion.value = emptyMap()
+                        ultimaMarcaPorNegocio.clear()
                         if (newUid != null) {
                             cargarDeDisco(newUid)
-                        } else {
-                            _operaciones.value = emptyList()
                         }
                     }
                 }

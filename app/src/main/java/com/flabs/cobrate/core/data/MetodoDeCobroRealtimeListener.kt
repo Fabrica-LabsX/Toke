@@ -42,12 +42,14 @@ object MetodoDeCobroRealtimeListener {
     fun canalesNoSuscritos(negocioIds: Set<String>): Set<String> = synchronized(channels) {
         negocioIds.filter { id ->
             val ch = channels[id]
-            ch == null || ch.status.value != RealtimeChannel.Status.SUBSCRIBED
+            ch == null || ch.status.value == RealtimeChannel.Status.UNSUBSCRIBED
         }.toSet()
     }
 
     suspend fun actualizarAuth(token: String) {
-        val snapshot = synchronized(channels) { channels.values.toList() }
+        val snapshot = synchronized(channels) {
+            channels.values.filter { it.status.value == RealtimeChannel.Status.SUBSCRIBED }
+        }
         snapshot.forEach { ch ->
             runCatching { ch.updateAuth(token) }
                 .onFailure { LogSeguro.w(TAG, "No se pudo actualizar auth de canal métodos", it) }
@@ -127,7 +129,9 @@ object MetodoDeCobroRealtimeListener {
         }
         if (anterior != null) {
             scope.launch {
-                runCatching { anterior.unsubscribe() }
+                if (anterior.status.value != RealtimeChannel.Status.UNSUBSCRIBED) {
+                    runCatching { anterior.unsubscribe() }
+                }
                 runCatching { SupabaseClientProvider.supabase.realtime.removeChannel(anterior) }
                 iniciarEscucha(negocioId)
             }
@@ -175,8 +179,10 @@ object MetodoDeCobroRealtimeListener {
         }
 
         canalesACancelar.forEach { ch ->
-            runCatching { ch.unsubscribe() }.onFailure { e ->
-                LogSeguro.w(TAG, "Fallo al desuscribir canal de métodos de cobro", e)
+            if (ch.status.value != RealtimeChannel.Status.UNSUBSCRIBED) {
+                runCatching { ch.unsubscribe() }.onFailure { e ->
+                    LogSeguro.w(TAG, "Fallo al desuscribir canal de métodos de cobro", e)
+                }
             }
             runCatching { SupabaseClientProvider.supabase.realtime.removeChannel(ch) }
         }
@@ -189,7 +195,9 @@ object MetodoDeCobroRealtimeListener {
         }
         channel?.let { ch ->
             scope.launch {
-                runCatching { ch.unsubscribe() }
+                if (ch.status.value != RealtimeChannel.Status.UNSUBSCRIBED) {
+                    runCatching { ch.unsubscribe() }
+                }
                 runCatching { SupabaseClientProvider.supabase.realtime.removeChannel(ch) }
             }
         }

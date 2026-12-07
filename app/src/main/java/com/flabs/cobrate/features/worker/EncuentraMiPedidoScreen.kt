@@ -92,7 +92,9 @@ fun EncuentraMiPedidoScreen(
             teclado = KeyboardType.Decimal,
         )
 
-        if (candidatas.isEmpty()) {
+    var operacionAConfirmar by remember { mutableStateOf<com.flabs.cobrate.core.model.Operacion?>(null) }
+
+    if (candidatas.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize().padding(top = 24.dp), contentAlignment = Alignment.TopCenter) {
                 Text(
                     text = if (montoTexto.isEmpty()) "Escribe un monto para buscar"
@@ -113,11 +115,22 @@ fun EncuentraMiPedidoScreen(
                         asignacionHabilitada = asignacionHabilitada,
                         accion = OperacionCardAccion(
                             etiqueta = "Asignarme",
-                            onClick = { viewModel.reclamarOperacion(operacion.id) }
+                            onClick = { operacionAConfirmar = operacion }
                         )
                     )
                 }
             }
+        }
+
+        operacionAConfirmar?.let { op ->
+            com.flabs.cobrate.components.ConfirmarReclamoCobroDialog(
+                operacion = op,
+                onAceptar = {
+                    viewModel.reclamarOperacion(op.id)
+                    operacionAConfirmar = null
+                },
+                onRechazar = { operacionAConfirmar = null },
+            )
         }
     }
 }

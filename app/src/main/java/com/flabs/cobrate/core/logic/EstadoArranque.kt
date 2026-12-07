@@ -79,9 +79,9 @@ object EstadoArranque {
             tieneRelacionPausada -> EstadoHubSinNegocio.PAUSADO
             tieneRelacionRechazada -> EstadoHubSinNegocio.RECHAZADA
             hayNegociosVisibles -> EstadoHubSinNegocio.CARGANDO
+            estadoSync == EstadoSincronizacionRemota.SINCRONIZANDO -> EstadoHubSinNegocio.CARGANDO
             estadoSync == EstadoSincronizacionRemota.ERROR -> EstadoHubSinNegocio.ERROR_SINCRONIZACION
-            estadoSync == EstadoSincronizacionRemota.EXITO -> EstadoHubSinNegocio.EMPEZAR
-            else -> EstadoHubSinNegocio.CARGANDO
+            else -> EstadoHubSinNegocio.EMPEZAR
         }
     }
 }

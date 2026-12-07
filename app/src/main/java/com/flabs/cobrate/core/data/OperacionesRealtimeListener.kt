@@ -65,17 +65,19 @@ internal object OperacionesRealtimeListener {
         channels.keys.toSet()
     }
 
-    /** Devuelve los IDs de [negocioIds] cuyo canal falta o no está en estado SUBSCRIBED. */
+    /** Devuelve los IDs de [negocioIds] cuyo canal falta o está UNSUBSCRIBED (no interrumpe SUBSCRIBING). */
     fun canalesNoSuscritos(negocioIds: Set<String>): Set<String> = synchronized(channels) {
         negocioIds.filter { id ->
             val ch = channels[id]
-            ch == null || ch.status.value != RealtimeChannel.Status.SUBSCRIBED
+            ch == null || ch.status.value == RealtimeChannel.Status.UNSUBSCRIBED
         }.toSet()
     }
 
-    /** Actualiza el JWT de autenticación en todos los canales de operaciones activos. */
+    /** Actualiza el JWT de autenticación en los canales de operaciones ya suscritos. */
     suspend fun actualizarAuth(token: String) {
-        val snapshot = synchronized(channels) { channels.values.toList() }
+        val snapshot = synchronized(channels) {
+            channels.values.filter { it.status.value == RealtimeChannel.Status.SUBSCRIBED }
+        }
         snapshot.forEach { ch ->
             runCatching { ch.updateAuth(token) }
                 .onFailure { LogSeguro.w(TAG, "No se pudo actualizar auth del canal ${ch.topic}", it) }
@@ -160,7 +162,9 @@ internal object OperacionesRealtimeListener {
         }
         if (anterior != null) {
             scope.launch {
-                runCatching { anterior.unsubscribe() }
+                if (anterior.status.value != RealtimeChannel.Status.UNSUBSCRIBED) {
+                    runCatching { anterior.unsubscribe() }
+                }
                 runCatching { SupabaseClientProvider.supabase.realtime.removeChannel(anterior) }
                 iniciarEscucha(negocioId)
             }
@@ -209,8 +213,10 @@ internal object OperacionesRealtimeListener {
         }
 
         canalesACancelar.forEach { ch ->
-            runCatching { ch.unsubscribe() }.onFailure { e ->
-                LogSeguro.w(TAG, "Fallo al desuscribir canal de operaciones", e)
+            if (ch.status.value != RealtimeChannel.Status.UNSUBSCRIBED) {
+                runCatching { ch.unsubscribe() }.onFailure { e ->
+                    LogSeguro.w(TAG, "Fallo al desuscribir canal de operaciones", e)
+                }
             }
             runCatching { SupabaseClientProvider.supabase.realtime.removeChannel(ch) }
         }
@@ -226,7 +232,9 @@ internal object OperacionesRealtimeListener {
         }
         channel?.let { ch ->
             scope.launch {
-                runCatching { ch.unsubscribe() }
+                if (ch.status.value != RealtimeChannel.Status.UNSUBSCRIBED) {
+                    runCatching { ch.unsubscribe() }
+                }
                 runCatching { SupabaseClientProvider.supabase.realtime.removeChannel(ch) }
             }
         }

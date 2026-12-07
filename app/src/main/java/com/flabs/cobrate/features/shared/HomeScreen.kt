@@ -208,6 +208,7 @@ private fun HomeScreenContent(
     val scope = rememberCoroutineScope()
     var mostrarSelectorNegocio by remember { mutableStateOf(false) }
     var mostrarSheetReclamar by remember { mutableStateOf(false) }
+    var operacionAConfirmarReclamo by remember { mutableStateOf<Operacion?>(null) }
     var mostrarConfirmarCierre by remember { mutableStateOf(false) }
     var mostrarOffline by remember { mutableStateOf(false) }
 
@@ -296,14 +297,10 @@ private fun HomeScreenContent(
     }
 
     val onAccionReclamar: () -> Unit = {
-        if (esTrabajador) {
-            when {
-                pendientes.size == 1 -> workerViewModel?.reclamarOperacion(pendientes.first().id)
-                pendientes.size >= 2 -> mostrarSheetReclamar = true
-                else -> { /* 0 pendientes */ }
-            }
-        } else {
-            onReclamarPagos()
+        when {
+            pendientes.size == 1 -> operacionAConfirmarReclamo = pendientes.first()
+            pendientes.size >= 2 -> mostrarSheetReclamar = true
+            else -> { /* 0 pendientes */ }
         }
     }
 
@@ -334,6 +331,17 @@ private fun HomeScreenContent(
                 val relPausada = misRelaciones.find { it.estado == EstadoRelacion.PAUSADA }
                 val relRechazada = misRelaciones.find { it.estado == EstadoRelacion.RECHAZADA }
                 val tieneRelacionActiva = misRelaciones.any { it.estado == EstadoRelacion.ACTIVA }
+                val tieneNegocioElegible = misNegocios.any { neg ->
+                    neg.dueñoCuentaId == uid || misRelaciones.any { it.negocioId == neg.id && it.estado == EstadoRelacion.ACTIVA }
+                }
+
+                LaunchedEffect(uid, tieneRelacionActiva, tieneNegocioElegible) {
+                    if (uid != null && tieneRelacionActiva && !tieneNegocioElegible &&
+                        estadoSync != EstadoSincronizacionRemota.SINCRONIZANDO
+                    ) {
+                        CuentaStore.sincronizarDatos(uid, forzar = true)
+                    }
+                }
 
                 when (
                     com.flabs.cobrate.core.logic.EstadoArranque.evaluarHubSinNegocio(
@@ -345,7 +353,7 @@ private fun HomeScreenContent(
                         tieneRelacionSolicitada = relSolicitada != null,
                         tieneRelacionPausada = relPausada != null,
                         tieneRelacionRechazada = relRechazada != null,
-                        tieneRelacionActiva = tieneRelacionActiva,
+                        tieneRelacionActiva = tieneNegocioElegible,
                     )
                 ) {
                     com.flabs.cobrate.core.logic.EstadoHubSinNegocio.CARGANDO -> {
@@ -717,7 +725,7 @@ private fun HomeScreenContent(
             )
         }
 
-        if (mostrarSheetReclamar && esTrabajador) {
+        if (mostrarSheetReclamar) {
             ModalBottomSheet(
                 onDismissRequest = { mostrarSheetReclamar = false },
                 scrimColor = com.flabs.cobrate.ui.theme.tokePaleta().let { it.scrimSolido() },
@@ -752,8 +760,8 @@ private fun HomeScreenContent(
                                 ItemReclamarSheet(
                                     operacion = op,
                                     onReclamar = {
-                                        workerViewModel?.reclamarOperacion(op.id)
                                         mostrarSheetReclamar = false
+                                        operacionAConfirmarReclamo = op
                                     },
                                 )
                             }
@@ -761,6 +769,23 @@ private fun HomeScreenContent(
                     }
                 }
             }
+        }
+
+        operacionAConfirmarReclamo?.let { op ->
+            com.flabs.cobrate.components.ConfirmarReclamoCobroDialog(
+                operacion = op,
+                onAceptar = {
+                    if (esTrabajador) {
+                        workerViewModel?.reclamarOperacion(op.id)
+                    } else {
+                        businessViewModel.reclamarOperacion(op.id)
+                    }
+                    operacionAConfirmarReclamo = null
+                },
+                onRechazar = {
+                    operacionAConfirmarReclamo = null
+                },
+            )
         }
     }
 }
@@ -1126,13 +1151,14 @@ private fun BannerPagosPendientes(
     pendientes: List<Operacion>,
     onClick: () -> Unit
 ) {
+    val paleta = tokePaleta()
     val sumaPendientes = pendientes.sumOf { it.monto }
 
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = homeColors().TarjetaFondo),
-        border = BorderStroke(1.dp, homeColors().TarjetaBorde),
+        colors = CardDefaults.cardColors(containerColor = paleta.ambarFondo),
+        border = BorderStroke(1.dp, paleta.ambarBorde),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.fillMaxWidth()
     ) {

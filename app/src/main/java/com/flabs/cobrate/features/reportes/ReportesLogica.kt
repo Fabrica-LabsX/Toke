@@ -82,10 +82,11 @@ object ReportesLogica {
     }
 
     /**
-     * Filas de la hoja de Excel en formato matriz:
-     * - Columna izquierda: Fecha (dd/MM/yyyy)
-     * - Columnas centrales: una columna por cada billetera (arriba), con cada cobro en su propia celda ("Juan S/30")
-     * - Columna derecha: Total del día (S/)
+     * Filas de la hoja de Excel:
+     * - Columna izquierda: Fecha (dd/MM/yyyy), repetida en cada cobro
+     * - Columnas centrales: una columna por cada billetera, con "<Pagador> <Monto>" (p. ej. "Luis Walter S/1")
+     * - Columna "¿Asignado?": colaborador asignado o "NO" si no fue asignado
+     * - Columna derecha: Total (S/)
      * - Fila final: Total por billetera y Total general.
      */
     fun filasExportacion(
@@ -101,43 +102,35 @@ object ReportesLogica {
             .distinct()
             .ifEmpty { listOf("Otro") }
 
-        val encabezado = (listOf("Fecha") + billeteras + listOf("Total (S/)")).map { Celda.Encabezado(it) }
+        val encabezado = (listOf("Fecha") + billeteras + listOf("¿Asignado?", "Total (S/)")).map { Celda.Encabezado(it) }
 
-        val porFecha = linkedMapOf<String, MutableList<Operacion>>()
-        ordenadas.forEach { op ->
+        val filas = ordenadas.map { op ->
             val claveFecha = fechaFmt.format(Date(op.fechaHora))
-            porFecha.getOrPut(claveFecha) { mutableListOf() }.add(op)
-        }
-
-        val filas = mutableListOf<List<Celda>>()
-        porFecha.forEach { (claveFecha, opsDelDia) ->
-            val porBilletera = billeteras.associateWith { b ->
-                opsDelDia.filter { nombreBilletera(it.metodoPago) == b }
-            }
-            val maxFilasDia = (porBilletera.values.maxOfOrNull { it.size } ?: 0).coerceAtLeast(1)
-            val totalDia = opsDelDia.sumOf { it.monto }
-
-            for (i in 0 until maxFilasDia) {
-                val celdaFecha = Celda.Texto(if (i == 0) claveFecha else "")
-                val celdasBilleteras = billeteras.map { b ->
-                    val op = porBilletera[b]?.getOrNull(i)
-                    if (op == null) {
-                        Celda.Texto("")
-                    } else {
-                        val usuario = op.trabajadorAsignadoId?.let { nombres[it] ?: "Trabajador asignado" }
-                            ?: if (asignacionHabilitada) "Sin asignar" else "Recibido"
-                        Celda.Texto("$usuario ${formatearMontoCorto(op.monto)}")
-                    }
+            val billeteraOp = nombreBilletera(op.metodoPago)
+            val pagador = com.flabs.cobrate.features.operaciones.TextosCobro.titulo(op.pagador)
+            val celdasBilleteras = billeteras.map { b ->
+                if (b == billeteraOp) {
+                    Celda.Texto("$pagador ${formatearMontoCorto(op.monto)}")
+                } else {
+                    Celda.Texto("")
                 }
-                val celdaTotalDia = if (i == 0) Celda.Numero(totalDia) else Celda.Texto("")
-                filas.add(listOf(celdaFecha) + celdasBilleteras + listOf(celdaTotalDia))
             }
+            val asignado = if (op.estado != EstadoOperacion.SIN_ASIGNAR && !op.trabajadorAsignadoId.isNullOrBlank()) {
+                nombres[op.trabajadorAsignadoId] ?: "Trabajador asignado"
+            } else {
+                "NO"
+            }
+            listOf(Celda.Texto(claveFecha)) +
+                celdasBilleteras +
+                listOf(Celda.Texto(asignado), Celda.Numero(op.monto))
         }
 
         val totalesBilletera = billeteras.map { b ->
             Celda.Numero(ordenadas.filter { nombreBilletera(it.metodoPago) == b }.sumOf { it.monto })
         }
-        val filaTotal = listOf(Celda.Encabezado("Total")) + totalesBilletera + listOf(Celda.Numero(ordenadas.sumOf { it.monto }))
+        val filaTotal = listOf(Celda.Encabezado("Total")) +
+            totalesBilletera +
+            listOf(Celda.Texto(""), Celda.Numero(ordenadas.sumOf { it.monto }))
         return listOf(encabezado) + filas + listOf(filaTotal)
     }
 

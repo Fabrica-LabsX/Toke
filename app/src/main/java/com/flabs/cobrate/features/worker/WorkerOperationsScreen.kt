@@ -36,11 +36,23 @@ fun WorkerOperationsScreen(
                 !asignacionHabilitada
         }
     }
+    var operacionAConfirmar by remember { mutableStateOf<com.flabs.cobrate.core.model.Operacion?>(null) }
 
     OperacionesScreen(
         operaciones = operacionesVisibles,
         onReclamarOperacion = { id ->
-            workerViewModel.reclamarOperacion(id)
+            operacionAConfirmar = operacionesVisibles.find { it.id == id }
         }
     )
+
+    operacionAConfirmar?.let { op ->
+        com.flabs.cobrate.components.ConfirmarReclamoCobroDialog(
+            operacion = op,
+            onAceptar = {
+                workerViewModel.reclamarOperacion(op.id)
+                operacionAConfirmar = null
+            },
+            onRechazar = { operacionAConfirmar = null },
+        )
+    }
 }

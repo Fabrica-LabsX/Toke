@@ -124,6 +124,28 @@ fun DialogoToke(
     }
 }
 
+/**
+ * Confirmación estándar de Toke para reclamar un cobro pendiente (tanto para trabajador como para dueño).
+ */
+@Composable
+fun ConfirmarReclamoCobroDialog(
+    operacion: com.flabs.cobrate.core.model.Operacion,
+    onAceptar: () -> Unit,
+    onRechazar: () -> Unit,
+) {
+    val pagador = com.flabs.cobrate.features.operaciones.TextosCobro.titulo(operacion.pagador)
+    val monto = String.format(java.util.Locale.US, "S/%.2f", operacion.monto)
+    DialogoToke(
+        titulo = "¿Estás seguro?",
+        texto = "El cobro \"$pagador $monto\" pasará a tu nombre.",
+        textoConfirmar = "Aceptar",
+        textoCancelar = "Rechazar",
+        destructivo = false,
+        onConfirmar = onAceptar,
+        onCancelar = onRechazar,
+    )
+}
+
 @Composable
 private fun BotonDialogo(
     paleta: TokePaleta,

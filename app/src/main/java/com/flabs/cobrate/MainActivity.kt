@@ -1108,30 +1108,46 @@ fun CobrateApp() {
 
     if (mostrarConfirmarSalir && negocioSeleccionado != null) {
         val scopeSalir = rememberCoroutineScope()
+        var cargandoSalir by remember { mutableStateOf(false) }
         ConfirmarAccionDialog(
             titulo = stringResource(R.string.dialogo_salir_titulo, negocioSeleccionado.nombre),
             texto = stringResource(R.string.dialogo_salir_texto),
             textoConfirmar = stringResource(R.string.dialogo_confirmar_salir),
+            cargando = cargandoSalir,
             destructivo = true,
             onConfirmar = {
+                if (cargandoSalir) return@ConfirmarAccionDialog
                 val cuentaId = sesionActual?.id
                 val negocioId = negocioSeleccionado.id
+                val esDueno = negocioSeleccionado.dueñoCuentaId == cuentaId
+                cargandoSalir = true
                 scopeSalir.launch {
-                    RelacionCuentaNegocioRepository().salirDelNegocio(negocioId).onSuccess {
-                        mostrarConfirmarSalir = false
-                        if (cuentaId != null) {
-                            RelacionCuentaNegocioStore.quitarRelacion(negocioId, cuentaId)
+                    try {
+                        RelacionCuentaNegocioRepository().salirDelNegocio(negocioId).onSuccess {
+                            mostrarConfirmarSalir = false
+                            if (cuentaId != null) {
+                                RelacionCuentaNegocioStore.quitarRelacion(negocioId, cuentaId)
+                            }
+                            if (!esDueno) {
+                                NegocioStore.quitarNegocio(negocioId)
+                            }
+                            negocioViewModel.seleccionarNegocio(null)
+                            navController.irAPestana(Routes.INICIO)
+                            FeedbackManager.showSuccess("Saliste del negocio.")
+                        }.onFailure { err ->
+                            mostrarConfirmarSalir = false
+                            FeedbackManager.showErrorMessage(com.flabs.cobrate.core.logic.ErrorMapper.amable(err, "Error al salir del negocio"))
                         }
-                        negocioViewModel.seleccionarNegocio(null)
-                        navController.irAPestana(Routes.INICIO)
-                        FeedbackManager.showSuccess("Saliste del negocio.")
-                    }.onFailure { err ->
-                        mostrarConfirmarSalir = false
-                        FeedbackManager.showErrorMessage(com.flabs.cobrate.core.logic.ErrorMapper.amable(err, "Error al salir del negocio"))
+                    } finally {
+                        cargandoSalir = false
                     }
                 }
             },
-            onCancelar = { mostrarConfirmarSalir = false }
+            onCancelar = {
+                if (!cargandoSalir) {
+                    mostrarConfirmarSalir = false
+                }
+            }
         )
     }
 

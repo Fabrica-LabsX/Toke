@@ -17,6 +17,7 @@ fun OwnerHistoryScreen(
 ) {
     val operaciones by businessViewModel.operaciones.collectAsState()
     val negocioId by businessViewModel.negocioActualId.collectAsState()
+    var operacionAConfirmar by remember { mutableStateOf<com.flabs.cobrate.core.model.Operacion?>(null) }
 
     LaunchedEffect(negocioId) {
         businessViewModel.cargarMetodos()
@@ -26,8 +27,19 @@ fun OwnerHistoryScreen(
     OperacionesScreen(
         operaciones = operaciones,
         onReclamarOperacion = { id ->
-            // Asignación/reclamo de operación
+            operacionAConfirmar = operaciones.find { it.id == id }
         },
         onSeleccionarOperacion = onSeleccionarOperacion
     )
+
+    operacionAConfirmar?.let { op ->
+        com.flabs.cobrate.components.ConfirmarReclamoCobroDialog(
+            operacion = op,
+            onAceptar = {
+                businessViewModel.reclamarOperacion(op.id)
+                operacionAConfirmar = null
+            },
+            onRechazar = { operacionAConfirmar = null },
+        )
+    }
 }

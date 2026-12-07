@@ -80,6 +80,7 @@ fun ConfirmarInvitacionScreen(
 
     var preview by remember { mutableStateOf<PreviewInvitacion?>(null) }
     var loading by remember { mutableStateOf(true) }
+    var aceptando by remember { mutableStateOf(false) }
     var errorPreview by remember { mutableStateOf<String?>(null) }
     var errorAceptar by remember { mutableStateOf<String?>(null) }
 
@@ -143,43 +144,55 @@ fun ConfirmarInvitacionScreen(
         BotonAcceso(
             paleta = paleta,
             texto = stringResource(R.string.encontrado_aceptar),
-            principal = !loading && errorPreview == null,
+            principal = !loading && !aceptando && errorPreview == null,
         ) {
-            if (loading || errorPreview != null) return@BotonAcceso
+            if (loading || aceptando || errorPreview != null) return@BotonAcceso
+            aceptando = true
             scope.launch {
-                errorAceptar = null
-                var cuentaId = CuentaStore.sesionActual.value?.id
+                try {
+                    errorAceptar = null
+                    FeedbackManager.setLoading(true, "Uniéndose al negocio...")
+                    var cuentaId = CuentaStore.sesionActual.value?.id
 
-                if (cuentaId == null) {
-                    val cuentaReady = withTimeoutOrNull(8000L) {
-                        CuentaStore.sesionActual.filter { it != null }.first()
-                    }
-                    cuentaId = cuentaReady?.id
-                }
-
-                if (cuentaId == null) {
-                    errorAceptar = "Sesión del trabajador no disponible. Código de ayuda: ${TokeErrorCodes.SESION_TRABAJADOR_NO_DISPONIBLE}"
-                    return@launch
-                }
-
-                repository.aceptarInvitacion(codigo)
-                    .onSuccess { resultado ->
-                        if (resultado.exito) {
-                            CuentaStore.sincronizarDatos(cuentaId)
-                            preview?.negocioId?.let { negId -> NegocioStore.seleccionarNegocio(negId) }
-                            FeedbackManager.showSuccess(resultado.mensaje)
-                            onAceptada()
-                        } else {
-                            errorAceptar = "${resultado.mensaje} (Código de ayuda: ${TokeErrorCodes.ERROR_ACEPTANDO_INVITACION})"
+                    if (cuentaId == null) {
+                        val cuentaReady = withTimeoutOrNull(8000L) {
+                            CuentaStore.sesionActual.filter { it != null }.first()
                         }
+                        cuentaId = cuentaReady?.id
                     }
-                    .onFailure { throwable ->
-                        LogSeguro.e("TokeInvitacion", "aceptarInvitacion falló", throwable)
-                        errorAceptar = ErrorMapper.translateInvitacionError(
-                            throwable,
-                            TokeErrorCodes.ERROR_ACEPTANDO_INVITACION
-                        )
+
+                    if (cuentaId == null) {
+                        errorAceptar = "Sesión del trabajador no disponible. Código de ayuda: ${TokeErrorCodes.SESION_TRABAJADOR_NO_DISPONIBLE}"
+                        return@launch
                     }
+
+                    repository.aceptarInvitacion(codigo)
+                        .onSuccess { resultado ->
+                            if (resultado.exito) {
+                                CuentaStore.sincronizarDatos(cuentaId, forzar = true)
+                                preview?.negocioId?.let { negId ->
+                                    if (NegocioStore.buscarPorId(negId) != null) {
+                                        NegocioStore.seleccionarNegocio(negId)
+                                    }
+                                }
+                                FeedbackManager.setLoading(false)
+                                FeedbackManager.showSuccess(resultado.mensaje)
+                                onAceptada()
+                            } else {
+                                errorAceptar = "${resultado.mensaje} (Código de ayuda: ${TokeErrorCodes.ERROR_ACEPTANDO_INVITACION})"
+                            }
+                        }
+                        .onFailure { throwable ->
+                            LogSeguro.e("TokeInvitacion", "aceptarInvitacion falló", throwable)
+                            errorAceptar = ErrorMapper.translateInvitacionError(
+                                throwable,
+                                TokeErrorCodes.ERROR_ACEPTANDO_INVITACION
+                            )
+                        }
+                } finally {
+                    FeedbackManager.setLoading(false)
+                    aceptando = false
+                }
             }
         }
         BotonAcceso(

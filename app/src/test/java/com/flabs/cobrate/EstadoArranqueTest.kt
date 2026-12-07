@@ -122,4 +122,40 @@ class EstadoArranqueTest {
             ),
         )
     }
+
+    @Test
+    fun sinNegociosConSyncIdle_muestraEmpezarYNoCargandoInfinito() {
+        assertEquals(
+            EstadoHubSinNegocio.EMPEZAR,
+            EstadoArranque.evaluarHubSinNegocio(
+                estaCargandoGlobal = false,
+                negociosStoreListo = true,
+                relacionesStoreListo = true,
+                estadoSync = EstadoSincronizacionRemota.IDLE,
+                hayNegociosVisibles = false,
+                tieneRelacionSolicitada = false,
+                tieneRelacionPausada = false,
+                tieneRelacionRechazada = false,
+                tieneRelacionActiva = false,
+            ),
+        )
+    }
+
+    @Test
+    fun sinNegocioElegibleConSyncError_muestraErrorSincronizacion() {
+        assertEquals(
+            EstadoHubSinNegocio.ERROR_SINCRONIZACION,
+            EstadoArranque.evaluarHubSinNegocio(
+                estaCargandoGlobal = false,
+                negociosStoreListo = true,
+                relacionesStoreListo = true,
+                estadoSync = EstadoSincronizacionRemota.ERROR,
+                hayNegociosVisibles = false,
+                tieneRelacionSolicitada = false,
+                tieneRelacionPausada = false,
+                tieneRelacionRechazada = false,
+                tieneRelacionActiva = false,
+            ),
+        )
+    }
 }

@@ -497,6 +497,13 @@ class TokeNotificationListenerService : NotificationListenerService() {
             for (negId in misNegociosIds) {
                 MetodoDeCobroStore.asegurarCargadoLocal(negId)
             }
+            if (misNegociosIds.size > 1) {
+                for (negId in misNegociosIds) {
+                    if (!MetodoDeCobroStore.metodosPorNegocio.value.containsKey(negId)) {
+                        MetodoDeCobroStore.cargarPorNegocio(negId)
+                    }
+                }
+            }
 
             val resolucion = ResolucionNegocioCobro.resolver(
                 uid = uid,

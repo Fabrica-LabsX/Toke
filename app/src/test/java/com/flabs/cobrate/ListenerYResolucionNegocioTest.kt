@@ -180,6 +180,20 @@ class ListenerYResolucionNegocioTest {
         assertEquals(ResultadoResolucionNegocio.Rechazado("usuario_no_es_dueno_de_ningun_negocio"), res)
     }
 
+    @Test
+    fun t1_billeteraOcultaSinQrPeroConDatos_resuelveNegocioYNoVaAPendientes() {
+        val negA = negocio("A", uidDueno)
+        val mAOculto = metodoYape("m-A-oculto", "A", activo = true, oculto = true).copy(qrUrl = null)
+
+        val res = ResolucionNegocioCobro.resolver(
+            uid = uidDueno,
+            todosNegocios = listOf(negA),
+            metodosPorNegocio = mapOf("A" to listOf(mAOculto)),
+            tipoMetodo = TipoMetodoCobro.YAPE
+        )
+        assertEquals(ResultadoResolucionNegocio.Resuelto("A", "m-A-oculto", "REGLA_METODO_VINCULADO"), res)
+    }
+
     // ---- T2: Sesión incierta ----
 
     @Test
