@@ -47,6 +47,7 @@ import com.flabs.cobrate.components.TokeIcons
 import com.flabs.cobrate.core.logic.FeedbackManager
 import com.flabs.cobrate.core.logic.Requisito
 import com.flabs.cobrate.ui.theme.PlusJakartaSans
+import androidx.compose.runtime.collectAsState
 import com.flabs.cobrate.ui.theme.TokePaleta
 import com.flabs.cobrate.ui.theme.tokePaleta
 
@@ -73,6 +74,7 @@ fun DiagnosticoPermisosScreen(
     val sinRestriccionesBateria = permisosActuales.bateriaSinRestricciones
 
     val avisosConcedidos = permisosActuales.avisos
+    val listenerConectado by com.flabs.cobrate.services.TokeNotificationListenerService.estadoConexion.collectAsState()
 
     val requiereAcceso = EvaluadorServicio.requiereAccesoNotificaciones(requisitos)
     val requiereBateria = EvaluadorServicio.requiereBateria(requisitos)
@@ -122,14 +124,29 @@ fun DiagnosticoPermisosScreen(
             )
         }
         if (requiereAcceso) {
+            val listenerActivo = accesoNotificaciones && listenerConectado
             add(
                 PermisoUi(
                     icono = TokeIcons.CampanaAlerta,
                     titulo = "Acceso a notificaciones",
-                    descripcion = "Reconoce los pagos entrantes de billeteras digitales y banca móvil.",
-                    concedido = accesoNotificaciones,
-                    resaltado = false,
-                    onActivar = { PermisosAjustes.abrirAccesoNotificaciones(context) },
+                    descripcion = if (!accesoNotificaciones) {
+                        "Reconoce los pagos entrantes de billeteras digitales y banca móvil."
+                    } else if (listenerConectado) {
+                        "Reconoce los pagos entrantes en tiempo real."
+                    } else {
+                        "El servicio de notificaciones no está activo en este momento. Toca Reconectar para revincular."
+                    },
+                    concedido = listenerActivo,
+                    resaltado = accesoNotificaciones && !listenerConectado,
+                    onActivar = {
+                        if (accesoNotificaciones && !listenerConectado) {
+                            com.flabs.cobrate.services.TokeNotificationListenerService.revincular(context)
+                        } else {
+                            PermisosAjustes.abrirAccesoNotificaciones(context)
+                        }
+                    },
+                    textoEstado = if (accesoNotificaciones) (if (listenerConectado) "Escuchando" else "Reconectando") else null,
+                    textoBoton = if (accesoNotificaciones && !listenerConectado) "Reconectar" else null,
                 ),
             )
         }

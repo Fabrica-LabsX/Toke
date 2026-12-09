@@ -46,6 +46,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -76,12 +79,13 @@ class TokeNotificationListenerService : NotificationListenerService() {
         serviceDestroyed = false
 
         val eraRebindPendiente = coordinadorReconexion.onConnected(System.currentTimeMillis())
+        _estadoConexion.value = true
         LogSeguro.d(
-            TAG,
+            TAG_LOG,
             "LISTENER_CONNECTED pid=${Process.myPid()} t=${marcaTiempo()} pendientes=${bufferPendientes.cantidadPendiente()}"
         )
         if (eraRebindPendiente) {
-            LogSeguro.d(TAG, "LISTENER_REBIND_CONFIRMED pid=${Process.myPid()} t=${marcaTiempo()}")
+            LogSeguro.d(TAG_LOG, "LISTENER_REBIND_CONFIRMED pid=${Process.myPid()} t=${marcaTiempo()}")
         }
 
         // Cancelar monitores anteriores si existían (idempotencia en reconexiones)
@@ -169,9 +173,10 @@ class TokeNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
+        _estadoConexion.value = false
         val debeRecuperar = coordinadorReconexion.onDisconnected(System.currentTimeMillis())
         LogSeguro.w(
-            TAG,
+            TAG_LOG,
             "LISTENER_DISCONNECTED pid=${Process.myPid()} t=${marcaTiempo()} recuperar=$debeRecuperar destroyed=$serviceDestroyed"
         )
         instance = null
@@ -194,7 +199,8 @@ class TokeNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onDestroy() {
-        LogSeguro.d(TAG, "[DIAG] onDestroy() pid=${Process.myPid()} t=${marcaTiempo()}")
+        _estadoConexion.value = false
+        LogSeguro.d(TAG_LOG, "[DIAG] onDestroy() pid=${Process.myPid()} t=${marcaTiempo()}")
         serviceDestroyed = true
         coordinadorReconexion.onDestroy()
         instance = null
@@ -310,11 +316,13 @@ class TokeNotificationListenerService : NotificationListenerService() {
             val activas = runCatching { activeNotifications }.getOrNull() ?: return@launch
             if (activas.isEmpty()) return@launch
             val ahoraMs = System.currentTimeMillis()
+            LogSeguro.d(TAG_LOG, "Revisando ${activas.size} notificaciones activas en la gaveta del sistema...")
             for (sbn in activas) {
                 val paquete = sbn.packageName
                 if (!AppsDePagoConfiables.esFuenteConfiables(paquete)) continue
                 if (paquete == applicationContext.packageName) continue
-                if ((ahoraMs - sbn.postTime) > VENTANA_RECUPERACION_ACTIVA_MS) continue
+
+                val esReciente = (ahoraMs - sbn.postTime) <= VENTANA_RECUPERACION_ACTIVA_MS
 
                 val extras = sbn.notification.extras
                 val titulo = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
@@ -347,8 +355,30 @@ class TokeNotificationListenerService : NotificationListenerService() {
                 }
 
                 val corrId = UUID.randomUUID().toString().take(8)
-                LogSeguro.d(TAG, "NOTIFICATION_ACTIVE_RECOVERY corr=$corrId pkg=$paquete")
-                onNotificationPosted(sbn)
+                LogSeguro.d(TAG_LOG, "NOTIFICATION_ACTIVE_RECOVERY corr=$corrId pkg=$paquete esReciente=$esReciente")
+
+                val item = NotificacionPendienteContexto(
+                    corrId = corrId,
+                    dedupeKey = dedupeKey,
+                    paquete = paquete,
+                    titulo = titulo,
+                    texto = texto,
+                    datosAdicionales = datosAdicionales,
+                    postTimeMs = sbn.postTime,
+                    capturadaEnMs = ahoraMs,
+                    sesionAlCapturar = currentSessionUid ?: CuentaStore.sesionActual.value?.id,
+                    esEventoEnVivo = esReciente,
+                )
+
+                when (val estadoCtx = evaluarDisponibilidadContexto()) {
+                    is EstadoContextoListener.Listo -> {
+                        procesarItemConContexto(item, estadoCtx.uid, estadoCtx.negocioContextoId)
+                    }
+                    is EstadoContextoListener.Esperando -> {
+                        bufferPendientes.encolarSiNoDuplicada(item, ahoraMs)
+                    }
+                    is EstadoContextoListener.Invalido -> Unit
+                }
             }
         }
     }
@@ -464,7 +494,8 @@ class TokeNotificationListenerService : NotificationListenerService() {
                         monto = resultado.monto,
                         pagadorDetectado = resultado.pagador,
                         paquete = item.paquete,
-                        sesionAlInicio = uid
+                        sesionAlInicio = uid,
+                        esEventoEnVivo = item.esEventoEnVivo,
                     )
                 }
             }
@@ -481,7 +512,8 @@ class TokeNotificationListenerService : NotificationListenerService() {
         monto: Double,
         pagadorDetectado: String?,
         paquete: String,
-        sesionAlInicio: String
+        sesionAlInicio: String,
+        esEventoEnVivo: Boolean = true,
     ) {
         val job = sessionJob ?: Job()
         // Lanzar sobre insercionScope + job de sesión (no cancelado por onListenerDisconnected) (T4).
@@ -636,20 +668,27 @@ class TokeNotificationListenerService : NotificationListenerService() {
                         TAG,
                         "SUPABASE_INSERT_SUCCESS corr=$corrId op=${operacionFinal.id.take(8)} duracionMs=$duracionMs"
                     )
-                    runCatching {
-                        ConfiguracionDeVozStore.asegurarCargado(this@TokeNotificationListenerService)
-                        com.flabs.cobrate.core.logic.RegistroAvisos.asegurarCargado(this@TokeNotificationListenerService)
-                        OperationNotifier.notificar(
-                            context = this@TokeNotificationListenerService,
-                            operacion = operacionFinal,
-                            esEventoEnVivo = true,
-                            detectadoEnEsteDispositivo = true,
-                        )
-                    }.onFailure { err ->
-                        LogSeguro.w(
-                            TAG,
-                            "Error no fatal al anunciar operación ${operacionFinal.id.take(8)}; operación ya persistida",
-                            err
+                    if (esEventoEnVivo) {
+                        runCatching {
+                            ConfiguracionDeVozStore.asegurarCargado(this@TokeNotificationListenerService)
+                            com.flabs.cobrate.core.logic.RegistroAvisos.asegurarCargado(this@TokeNotificationListenerService)
+                            OperationNotifier.notificar(
+                                context = this@TokeNotificationListenerService,
+                                operacion = operacionFinal,
+                                esEventoEnVivo = true,
+                                detectadoEnEsteDispositivo = true,
+                            )
+                        }.onFailure { err ->
+                            LogSeguro.w(
+                                TAG_LOG,
+                                "Error no fatal al anunciar operación ${operacionFinal.id.take(8)}; operación ya persistida",
+                                err
+                            )
+                        }
+                    } else {
+                        LogSeguro.d(
+                            TAG_LOG,
+                            "Cobro ${operacionFinal.id.take(8)} de la gaveta (>2 min) registrado silenciosamente sin voz ni aviso visible."
                         )
                     }
                 }
@@ -726,17 +765,88 @@ class TokeNotificationListenerService : NotificationListenerService() {
 
     companion object {
         private const val TAG = "TokeListener"
+        private const val TAG_LOG = "TokeNotificationListener"
         private const val VENTANA_RECUPERACION_ACTIVA_MS = 120_000L
         private const val VENTANA_DEDUPE_OPERACION_MS = 15_000L
 
         @Volatile
         private var instance: TokeNotificationListenerService? = null
 
+        private val _estadoConexion = MutableStateFlow(false)
+        val estadoConexion: StateFlow<Boolean> = _estadoConexion.asStateFlow()
+
         private val coordinadorReconexion = CoordinadorReconexionListener()
         private val bufferPendientes = BufferNotificacionesPendientes()
 
         fun estaConectado(): Boolean =
             coordinadorReconexion.conectado && instance != null
+
+        fun checkUpdateAndRecoverListener(context: Context) {
+            val appContext = context.applicationContext
+            val prefs = appContext.getSharedPreferences("toke_listener_prefs", Context.MODE_PRIVATE)
+            val actualCode = obtenerVersionCode(appContext)
+            val guardadoCode = prefs.getLong("ultimo_version_code", -1L)
+
+            if (actualCode != guardadoCode) {
+                LogSeguro.d(TAG_LOG, "Actualización detectada (versionCode: $guardadoCode -> $actualCode). Solicitando rebind forzado...")
+                prefs.edit()
+                    .putLong("ultimo_version_code", actualCode)
+                    .putBoolean("toggle_componente_pendiente_$actualCode", true)
+                    .apply()
+                solicitarRebindControlado(appContext, origen = "actualizacion_app", forzar = true)
+
+                instance?.serviceScope?.launch {
+                    delay(3000L)
+                    val conectado = estaConectado()
+                    val pendienteToggle = prefs.getBoolean("toggle_componente_pendiente_$actualCode", false)
+                    if (!conectado && pendienteToggle) {
+                        LogSeguro.d(TAG_LOG, "Último recurso: Rebind forzado no logró conectar tras actualización. Alternando estado del componente en PackageManager...")
+                        prefs.edit().putBoolean("toggle_componente_pendiente_$actualCode", false).apply()
+                        ejecutarToggleComponentePackageManager(appContext)
+                    }
+                }
+            } else {
+                if (!estaConectado()) {
+                    LogSeguro.d(TAG_LOG, "Listener desconectado en rutina de chequeo. Solicitando revinculación...")
+                    revincular(appContext)
+                }
+            }
+        }
+
+        private fun ejecutarToggleComponentePackageManager(context: Context) {
+            val comp = ComponentName(context, TokeNotificationListenerService::class.java)
+            val pm = context.packageManager
+            runCatching {
+                LogSeguro.d(TAG_LOG, "Desactivando componente $comp en PackageManager...")
+                pm.setComponentEnabledSetting(
+                    comp,
+                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    android.content.pm.PackageManager.DONT_KILL_APP
+                )
+                LogSeguro.d(TAG_LOG, "Reactivando componente $comp en PackageManager...")
+                pm.setComponentEnabledSetting(
+                    comp,
+                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    android.content.pm.PackageManager.DONT_KILL_APP
+                )
+                LogSeguro.d(TAG_LOG, "Toggle en PackageManager completado. Solicitando rebind final...")
+                solicitarRebindControlado(context, origen = "toggle_packagemanager", forzar = true)
+            }.onFailure { err ->
+                LogSeguro.w(TAG_LOG, "Error al alternar estado del componente en PackageManager", err)
+            }
+        }
+
+        private fun obtenerVersionCode(context: Context): Long {
+            return runCatching {
+                val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    pInfo.longVersionCode
+                } else {
+                    @Suppress("DEPRECATION")
+                    pInfo.versionCode.toLong()
+                }
+            }.getOrDefault(1L)
+        }
 
         fun desvincular() {
             coordinadorReconexion.marcarDesvinculacionIntencional()
@@ -750,7 +860,7 @@ class TokeNotificationListenerService : NotificationListenerService() {
             solicitarRebindControlado(context, origen = "llamada_externa")
         }
 
-        private fun solicitarRebindControlado(context: Context, origen: String) {
+        private fun solicitarRebindControlado(context: Context, origen: String, forzar: Boolean = false) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
             val appContext = context.applicationContext
             EstadoOperativoStore.init(appContext)
@@ -761,23 +871,24 @@ class TokeNotificationListenerService : NotificationListenerService() {
                 val decision = coordinadorReconexion.evaluarSolicitudRebind(
                     tokeEncendido = encendido,
                     permisoConcedido = permisoConcedido,
-                    ahoraMs = System.currentTimeMillis()
+                    ahoraMs = System.currentTimeMillis(),
+                    forzar = forzar,
                 )
             ) {
                 is ResultadoSolicitudRebind.Solicitar -> {
                     LogSeguro.d(
-                        TAG,
-                        "LISTENER_REBIND_REQUESTED origen=$origen intento=${decision.intentoNumero}"
+                        TAG_LOG,
+                        "LISTENER_REBIND_REQUESTED origen=$origen intento=${decision.intentoNumero} forzar=$forzar"
                     )
                     runCatching {
                         requestRebind(ComponentName(appContext, TokeNotificationListenerService::class.java))
                     }.onFailure { err ->
-                        LogSeguro.w(TAG, "Error solicitando requestRebind origen=$origen", err)
+                        LogSeguro.w(TAG_LOG, "Error solicitando requestRebind origen=$origen", err)
                     }
                 }
                 is ResultadoSolicitudRebind.Omitido -> {
                     LogSeguro.d(
-                        TAG,
+                        TAG_LOG,
                         "LISTENER_REBIND_SKIPPED origen=$origen motivo=${decision.motivo}"
                     )
                 }

@@ -107,8 +107,8 @@ object ServiciosToke {
         if (!esGeneracionValida(gen)) return@withContext
 
         runCatching {
-            TokeNotificationListenerService.revincular(appContext)
-            LogSeguro.d(TAG, "2. TokeNotificationListenerService -> solicitud de revinculación evaluada")
+            TokeNotificationListenerService.checkUpdateAndRecoverListener(appContext)
+            LogSeguro.d(TAG, "2. TokeNotificationListenerService -> verificación de actualización y revinculación evaluada")
         }
 
         val uid = CuentaStore.sesionActual.value?.id

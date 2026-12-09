@@ -76,7 +76,8 @@ internal class CoordinadorReconexionListener(
     fun evaluarSolicitudRebind(
         tokeEncendido: Boolean,
         permisoConcedido: Boolean,
-        ahoraMs: Long
+        ahoraMs: Long,
+        forzar: Boolean = false
     ): ResultadoSolicitudRebind {
         if (!tokeEncendido) {
             return ResultadoSolicitudRebind.Omitido("toke_apagado")
@@ -84,18 +85,20 @@ internal class CoordinadorReconexionListener(
         if (!permisoConcedido) {
             return ResultadoSolicitudRebind.Omitido("permiso_revocado")
         }
-        if (conectado) {
+        if (conectado && !forzar) {
             return ResultadoSolicitudRebind.Omitido("ya_conectado")
         }
-        if (inicioVentanaMs == 0L || (ahoraMs - inicioVentanaMs) > ventanaLimiteMs) {
-            intentosConsecutivos = 0
-            inicioVentanaMs = ahoraMs
-        }
-        if (intentosConsecutivos >= maxIntentosVentana) {
-            return ResultadoSolicitudRebind.Omitido("limite_intentos_alcanzado")
-        }
-        if (rebindPendiente && (ahoraMs - ultimoRebindMs) < cooldownMs) {
-            return ResultadoSolicitudRebind.Omitido("cooldown_activo")
+        if (!forzar) {
+            if (inicioVentanaMs == 0L || (ahoraMs - inicioVentanaMs) > ventanaLimiteMs) {
+                intentosConsecutivos = 0
+                inicioVentanaMs = ahoraMs
+            }
+            if (intentosConsecutivos >= maxIntentosVentana) {
+                return ResultadoSolicitudRebind.Omitido("limite_intentos_alcanzado")
+            }
+            if (rebindPendiente && (ahoraMs - ultimoRebindMs) < cooldownMs) {
+                return ResultadoSolicitudRebind.Omitido("cooldown_activo")
+            }
         }
 
         rebindPendiente = true
@@ -123,6 +126,7 @@ internal data class NotificacionPendienteContexto(
     val postTimeMs: Long,
     val capturadaEnMs: Long,
     val sesionAlCapturar: String?,
+    val esEventoEnVivo: Boolean = true,
 )
 
 internal data class NotificacionDrenada(

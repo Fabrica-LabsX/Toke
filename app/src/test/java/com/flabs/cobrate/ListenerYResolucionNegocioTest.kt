@@ -554,4 +554,41 @@ class ListenerYResolucionNegocioTest {
         assertTrue(InMemoryOperationStore.operaciones.value.any { it.id == "op-pend-B" && it.negocioId == "B" })
         assertFalse(InMemoryOperationStore.pendientesAsignacion.value.any { it.id == "op-pend-B" })
     }
+
+    @Test
+    fun testRebindForzadoIgnoraCooldownYMaxIntentos() {
+        val coord = CoordinadorReconexionListener(cooldownMs = 10_000L, maxIntentosVentana = 1)
+        val ahora = System.currentTimeMillis()
+
+        // Primer intento normal => Solicitar
+        val res1 = coord.evaluarSolicitudRebind(tokeEncendido = true, permisoConcedido = true, ahoraMs = ahora)
+        assertTrue(res1 is ResultadoSolicitudRebind.Solicitar)
+
+        // Segundo intento en cooldown y habiendo alcanzado maxIntentos (1) => Omitido
+        val res2 = coord.evaluarSolicitudRebind(tokeEncendido = true, permisoConcedido = true, ahoraMs = ahora + 1000L)
+        assertTrue(res2 is ResultadoSolicitudRebind.Omitido)
+
+        // Intento forzado (por actualización) => Ignora cooldown y límite y solicita
+        val resForzado = coord.evaluarSolicitudRebind(tokeEncendido = true, permisoConcedido = true, ahoraMs = ahora + 1000L, forzar = true)
+        assertTrue(resForzado is ResultadoSolicitudRebind.Solicitar)
+    }
+
+    @Test
+    fun testIdentificadorOrigenEsIdenticoEntreCapturaYRecuperacion() {
+        val paquete = "com.bcp.innovacxion.yapeapp"
+        val notifId = 1234
+        val postTimeMs = 1_700_000_000_000L
+        val titulo = "Yape"
+        val texto = "¡Te yaparon S/ 50.00 de Juan Pérez!"
+
+        val claveCaptura = BufferNotificacionesPendientes.construirClaveDedupe(paquete, notifId, postTimeMs, titulo, texto)
+        val claveRecuperacion = BufferNotificacionesPendientes.construirClaveDedupe(paquete, notifId, postTimeMs, titulo, texto)
+
+        assertEquals(claveCaptura, claveRecuperacion)
+
+        val eventoIdCaptura = BufferNotificacionesPendientes.idDeterministaEvento(claveCaptura)
+        val eventoIdRecuperacion = BufferNotificacionesPendientes.idDeterministaEvento(claveRecuperacion)
+
+        assertEquals(eventoIdCaptura, eventoIdRecuperacion)
+    }
 }

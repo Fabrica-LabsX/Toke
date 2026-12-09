@@ -517,11 +517,7 @@ fun CobrateApp() {
                         val intent = Intent(appContext, TokeOperandoService::class.java)
                         ContextCompat.startForegroundService(appContext, intent)
                     }
-                    if (!com.flabs.cobrate.services.TokeNotificationListenerService.estaConectado()) {
-                        runCatching {
-                            com.flabs.cobrate.services.TokeNotificationListenerService.revincular(appContext)
-                        }
-                    }
+                    com.flabs.cobrate.services.TokeNotificationListenerService.checkUpdateAndRecoverListener(appContext)
                 } else {
                     runCatching {
                         appContext.stopService(Intent(appContext, TokeOperandoService::class.java))

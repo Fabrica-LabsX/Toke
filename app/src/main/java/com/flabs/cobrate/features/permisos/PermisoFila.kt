@@ -43,6 +43,8 @@ data class PermisoUi(
     /** Resalta el icono en ámbar (permiso recomendado que falta). */
     val resaltado: Boolean,
     val onActivar: () -> Unit,
+    val textoEstado: String? = null,
+    val textoBoton: String? = null,
 )
 
 /** Tarjeta con la lista de permisos, separados por una línea. */
@@ -120,15 +122,15 @@ private fun PermisoFila(paleta: TokePaleta, permiso: PermisoUi) {
         }
         Spacer(modifier = Modifier.width(12.dp))
         if (permiso.concedido) {
-            ChipListo(paleta)
+            ChipListo(paleta, permiso.textoEstado ?: "Listo")
         } else {
-            BotonActivar(paleta, permiso.onActivar)
+            BotonActivar(paleta, permiso.onActivar, permiso.textoBoton ?: "Activar")
         }
     }
 }
 
 @Composable
-private fun ChipListo(paleta: TokePaleta) {
+private fun ChipListo(paleta: TokePaleta, texto: String = "Listo") {
     Surface(
         shape = RoundedCornerShape(9999.dp),
         color = paleta.tileFondo,
@@ -146,7 +148,7 @@ private fun ChipListo(paleta: TokePaleta) {
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = "Listo",
+                text = texto,
                 style = TextStyle(
                     fontFamily = PlusJakartaSans,
                     fontWeight = FontWeight.Bold,
@@ -159,14 +161,14 @@ private fun ChipListo(paleta: TokePaleta) {
 }
 
 @Composable
-private fun BotonActivar(paleta: TokePaleta, onClick: () -> Unit) {
+private fun BotonActivar(paleta: TokePaleta, onClick: () -> Unit, texto: String = "Activar") {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(9999.dp),
         color = paleta.seleccionFondo,
     ) {
         Text(
-            text = "Activar",
+            text = texto,
             style = TextStyle(
                 fontFamily = PlusJakartaSans,
                 fontWeight = FontWeight.Bold,
