@@ -32,7 +32,9 @@ data class Operacion(
     // Snapshot original de la notificación detectada (P3).
     val notifSnapshotTitulo: String? = null,
     val notifSnapshotTexto: String? = null,
-    val notifSnapshotApp: String? = null
+    val notifSnapshotApp: String? = null,
+    // Cursor incremental en servidor para sincronización eficiente.
+    val cambioSecuencia: Long? = null
 )
 
 /** Estados posibles de una operación de cobro. */

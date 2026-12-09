@@ -182,6 +182,18 @@ object SesionUnicaStore {
         if (c != null) scope.launch { runCatching { c.unsubscribe() } }
     }
 
+    /** Re-suscribe el canal si se perdió la conexión socket. */
+    fun resuscribirSiEsNecesario() {
+        val uid = CuentaStore.sesionActual.value?.id ?: return
+        if (_aviso.value != null) return
+        val c = canal
+        if (c == null || c.status.value != RealtimeChannel.Status.SUBSCRIBED) {
+            LogSeguro.d(TAG, "Canal de sesión única sin suscripción activa; resuscribiendo para ${uid.take(6)}...")
+            uidEscuchado = null
+            escuchar(uid)
+        }
+    }
+
     /** Escucha en tiempo real si otro celular toma la cuenta o si se cierra sesión remotamente. */
     private fun escuchar(uid: String) {
         if (uidEscuchado == uid) return

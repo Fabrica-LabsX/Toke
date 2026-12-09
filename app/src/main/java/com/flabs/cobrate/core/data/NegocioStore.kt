@@ -40,6 +40,12 @@ object NegocioStore {
     fun seleccionarNegocio(id: String?) {
         _negocioActivoId.value = id
         recordarUltimo(id)
+        if (id != null) {
+            scope.launch {
+                InMemoryOperationStore.recuperarAbiertas(id)
+                InMemoryOperationStore.reconciliarDelta(id)
+            }
+        }
     }
 
     private var prefs: android.content.SharedPreferences? = null

@@ -54,6 +54,7 @@ object MantenimientoStore {
     private val json = Json { ignoreUnknownKeys = true }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val iniciado = AtomicBoolean(false)
+    private var canal: io.github.jan.supabase.realtime.RealtimeChannel? = null
 
     private val _estado = MutableStateFlow(EstadoServicio())
     val estado: StateFlow<EstadoServicio> = _estado.asStateFlow()
@@ -178,6 +179,15 @@ object MantenimientoStore {
         }
     }
 
+    /** Re-suscribe el canal si se perdió la conexión socket. */
+    fun resuscribirSiEsNecesario() {
+        val c = canal
+        if (c == null || c.status.value != io.github.jan.supabase.realtime.RealtimeChannel.Status.SUBSCRIBED) {
+            LogSeguro.d(TAG, "Canal de mantenimiento sin suscripción activa; resuscribiendo...")
+            iniciarRealtime()
+        }
+    }
+
     private fun iniciarRealtime() {
         scope.launch {
             val ch = runCatching {
@@ -185,6 +195,7 @@ object MantenimientoStore {
             }.onFailure {
                 LogSeguro.w(TAG, "No se pudo abrir canal Realtime de mantenimiento", it)
             }.getOrNull() ?: return@launch
+            canal = ch
 
             launch {
                 runCatching {

@@ -56,6 +56,7 @@ object InMemoryOperationStore {
     private val epochSesion = AtomicLong(0L)
     private val ultimaSincronizacionMsPorNegocio = ConcurrentHashMap<String, Long>()
     private val ultimaMarcaPorNegocio = ConcurrentHashMap<String, Long>()
+    private val maxCambioSecuenciaPorNegocio = ConcurrentHashMap<String, Long>()
     private val reconciliacionesMirrorEnVuelo = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
     private val reconciliacionesDeltaEnVuelo = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
 
@@ -70,6 +71,11 @@ object InMemoryOperationStore {
         ultimaSincronizacionMsPorNegocio[negocioId] = System.currentTimeMillis()
         val maxFecha = operaciones.maxOfOrNull { it.fechaHora } ?: return
         ultimaMarcaPorNegocio.merge(negocioId, maxFecha) { actual, nuevo -> maxOf(actual, nuevo) }
+    }
+
+    private fun registrarMaxSecuencia(negocioId: String, operaciones: List<Operacion>) {
+        val maxSec = operaciones.mapNotNull { it.cambioSecuencia }.maxOrNull() ?: return
+        maxCambioSecuenciaPorNegocio.merge(negocioId, maxSec) { actual, nuevo -> maxOf(actual, nuevo) }
     }
 
     private val idsEnVuelo = Collections.synchronizedSet(mutableSetOf<String>())
@@ -190,10 +196,19 @@ object InMemoryOperationStore {
     }
 
     /** Elimina de la memoria local un registro al recibir un DELETE de Realtime. */
-    suspend fun eliminarPorIdRemoto(operacionId: String, negocioId: String) {
-        val mutex = mutexReconciliacionPorNegocio.computeIfAbsent(negocioId) { Mutex() }
-        mutex.withLock {
-            generacionesPorNegocio.computeIfAbsent(negocioId) { AtomicLong(0L) }.incrementAndGet()
+    suspend fun eliminarPorIdRemoto(operacionId: String, negocioId: String? = null) {
+        val negId = negocioId ?: _operaciones.value.find { it.id == operacionId }?.negocioId
+        if (negId != null) {
+            val mutex = mutexReconciliacionPorNegocio.computeIfAbsent(negId) { Mutex() }
+            mutex.withLock {
+                generacionesPorNegocio.computeIfAbsent(negId) { AtomicLong(0L) }.incrementAndGet()
+                val actuales = _operaciones.value
+                if (actuales.any { it.id == operacionId }) {
+                    _operaciones.value = actuales.filterNot { it.id == operacionId }
+                    persistir()
+                }
+            }
+        } else {
             val actuales = _operaciones.value
             if (actuales.any { it.id == operacionId }) {
                 _operaciones.value = actuales.filterNot { it.id == operacionId }
@@ -463,10 +478,8 @@ object InMemoryOperationStore {
     }
 
     /**
-     * Refetch delta incremental desde la última marca conocida en caché para [negocioId],
-     * coordinado con single-flight por negocio y cooldown de 20 s.
-     * Si no hay operaciones locales previas para el negocio, delega en [reconciliarMirror].
-     * Nunca dispara avisos ni elimina operaciones históricas previas.
+     * Sincronización incremental por cursor `cambio_secuencia` (> ultimoVisto),
+     * de 500 en 500 ascendente, repitiendo mientras la página venga llena.
      */
     internal suspend fun reconciliarDelta(
         negocioId: String,
@@ -490,32 +503,48 @@ object InMemoryOperationStore {
             }
             val repo = repositoryOverride ?: repository
             val sessionUidInicio = CuentaStore.sesionActual.value?.id ?: return
-            val ultimaMarca = _operaciones.value
-                .filter { it.negocioId == negocioId }
-                .maxOfOrNull { it.fechaHora }
-
-            if (ultimaMarca == null) {
-                reconciliarMirror(negocioId, repo)
-                return
-            }
 
             val epochInicio = epochSesion.get()
             val generacionInicio = generacionesPorNegocio.computeIfAbsent(negocioId) { AtomicLong(0L) }.incrementAndGet()
-            val desde = (ultimaMarca - ventanaSuperposicionMs).coerceAtLeast(0L)
 
-            val result = repo.obtenerDesde(negocioId, desde)
-            if (result.isFailure) {
-                LogSeguro.w("InMemoryOperationStore", "Fallo en refetch delta de ${negocioId.take(8)}", result.exceptionOrNull())
-                return
+            val ultimoVisto = maxCambioSecuenciaPorNegocio[negocioId]
+                ?: _operaciones.value.filter { it.negocioId == negocioId }.mapNotNull { it.cambioSecuencia }.maxOrNull()
+                ?: 0L
+
+            var maxVisto = ultimoVisto
+            val acumuladas = mutableListOf<Operacion>()
+            var hayMas = true
+
+            while (hayMas) {
+                val res = repo.obtenerDesde(negocioId, maxVisto)
+                if (res.isFailure) {
+                    LogSeguro.w("InMemoryOperationStore", "Fallo en refetch delta por cursor de ${negocioId.take(8)}", res.exceptionOrNull())
+                    break
+                }
+                val pagina = res.getOrNull().orEmpty()
+                if (pagina.isEmpty()) {
+                    break
+                }
+                acumuladas.addAll(pagina)
+                val maxPagina = pagina.mapNotNull { it.cambioSecuencia }.maxOrNull()
+                if (maxPagina != null && maxPagina > maxVisto) {
+                    maxVisto = maxPagina
+                }
+                if (pagina.size < 500) {
+                    hayMas = false
+                }
             }
 
-            val remotas = result.getOrNull() ?: return
+            if (maxVisto > ultimoVisto) {
+                maxCambioSecuenciaPorNegocio[negocioId] = maxVisto
+            }
+
             val esDueno = esDuenoOAdminEnNegocio(negocioId, sessionUidInicio)
             val asignacionHabilitada = asignacionHabilitadaEnNegocio(negocioId)
-            val remotasVisibles = remotas.filter {
+            val remotasVisibles = acumuladas.filter {
                 esVisibleEnMirror(it, negocioId, sessionUidInicio, esDueno, asignacionHabilitada)
             }
-            LogSeguro.d("InMemoryOperationStore", "Refetch delta ${negocioId.take(8)}: ${remotasVisibles.size} operaciones")
+            LogSeguro.d("InMemoryOperationStore", "Refetch delta cursor ${negocioId.take(8)}: ${remotasVisibles.size} operaciones acumuladas")
 
             val idsOffline = OperacionPendienteStore.operacionesPendientes.value.map { it.id }.toSet()
             val mutex = mutexReconciliacionPorNegocio.computeIfAbsent(negocioId) { Mutex() }
@@ -543,11 +572,62 @@ object InMemoryOperationStore {
                     _operaciones.value = listaFinal
                     persistir()
                 }
-                registrarMarcaNegocio(negocioId, remotas)
+                registrarMarcaNegocio(negocioId, acumuladas)
+                registrarMaxSecuencia(negocioId, acumuladas)
             }
         } finally {
             reconciliacionesDeltaEnVuelo.remove(negocioId, mio)
             mio.complete(Unit)
+        }
+    }
+
+    /**
+     * Recuperación de abiertas (SIN_ASIGNAR o ASIGNADA) para [negocioId],
+     * paginado, sin filtro de tiempo.
+     */
+    internal suspend fun recuperarAbiertas(
+        negocioId: String,
+        repositoryOverride: OperacionRepositoryContract? = null
+    ) {
+        val repo = repositoryOverride ?: repository
+        val sessionUidInicio = CuentaStore.sesionActual.value?.id ?: return
+        val res = repo.obtenerAbiertas(negocioId)
+        if (res.isFailure) {
+            LogSeguro.w("InMemoryOperationStore", "Fallo al recuperar abiertas de ${negocioId.take(8)}", res.exceptionOrNull())
+            return
+        }
+        val abiertas = res.getOrNull().orEmpty()
+        if (abiertas.isEmpty()) return
+
+        val esDueno = esDuenoOAdminEnNegocio(negocioId, sessionUidInicio)
+        val asignacionHabilitada = asignacionHabilitadaEnNegocio(negocioId)
+        val remotasVisibles = abiertas.filter {
+            esVisibleEnMirror(it, negocioId, sessionUidInicio, esDueno, asignacionHabilitada)
+        }
+
+        val idsOffline = OperacionPendienteStore.operacionesPendientes.value.map { it.id }.toSet()
+        val mutex = mutexReconciliacionPorNegocio.computeIfAbsent(negocioId) { Mutex() }
+        mutex.withLock {
+            val currentUid = CuentaStore.sesionActual.value?.id
+            if (sessionUidInicio != currentUid || currentUid == null) return@withLock
+
+            if (remotasVisibles.isNotEmpty()) {
+                var listaFinal = _operaciones.value
+                remotasVisibles.forEach { remota ->
+                    if (remota.id in idsOffline || remota.id in idsEnVuelo) return@forEach
+                    val idx = listaFinal.indexOfFirst { it.id == remota.id }
+                    listaFinal = if (idx >= 0) {
+                        val local = listaFinal[idx]
+                        val mergeada = if (local.estado.ordinal > remota.estado.ordinal) local else remota
+                        listaFinal.map { if (it.id == remota.id) mergeada else it }
+                    } else {
+                        listaFinal + remota
+                    }
+                }
+                _operaciones.value = listaFinal
+                persistir()
+            }
+            registrarMaxSecuencia(negocioId, abiertas)
         }
     }
 
@@ -596,6 +676,7 @@ object InMemoryOperationStore {
         generacionesPorNegocio.clear()
         ultimaSincronizacionMsPorNegocio.clear()
         ultimaMarcaPorNegocio.clear()
+        maxCambioSecuenciaPorNegocio.clear()
         _operaciones.value = emptyList()
         _sinRegistrarPorCuota.value = emptyList()
         _estadoLocalPorOperacion.value = emptyMap()

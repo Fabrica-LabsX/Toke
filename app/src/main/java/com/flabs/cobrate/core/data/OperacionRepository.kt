@@ -202,8 +202,10 @@ internal interface OperacionRepositoryContract {
     suspend fun obtenerPorId(id: String): Result<Operacion?>
     suspend fun obtenerParaNotificacionPush(id: String): Result<Operacion?> = obtenerPorId(id)
     suspend fun obtenerDelNegocio(negocioId: String): Result<List<Operacion>>
-    suspend fun obtenerDesde(negocioId: String, desdeFechaHora: Long): Result<List<Operacion>> =
-        obtenerDelNegocio(negocioId).map { lista -> lista.filter { it.fechaHora >= desdeFechaHora } }
+    suspend fun obtenerDesde(negocioId: String, desdeCambioSecuencia: Long): Result<List<Operacion>> =
+        obtenerDelNegocio(negocioId).map { lista -> lista.filter { (it.cambioSecuencia ?: 0L) >= desdeCambioSecuencia } }
+    suspend fun obtenerAbiertas(negocioId: String): Result<List<Operacion>> =
+        obtenerDelNegocio(negocioId).map { lista -> lista.filter { it.estado == EstadoOperacion.SIN_ASIGNAR || it.estado == EstadoOperacion.ASIGNADA } }
     suspend fun obtenerDeVariosNegocios(negocioIds: List<String>): Result<List<Operacion>>
     suspend fun reclamar(operacionId: String): Result<ResultadoReclamo>
     suspend fun confirmarPago(operacionId: String): Result<ResultadoConfirmarPago>
@@ -367,7 +369,8 @@ internal open class OperacionRepository(
             "fecha_creacion",
             "notif_snapshot_titulo",
             "notif_snapshot_texto",
-            "notif_snapshot_app"
+            "notif_snapshot_app",
+            "cambio_secuencia"
         )
         private val COLUMNAS_CAMBIO_ESTADO = Columns.list("operacion_id", "estado", "timestamp")
     }
@@ -487,19 +490,19 @@ internal open class OperacionRepository(
     }
 
     /**
-     * Refetch delta de operaciones recientes de un negocio desde [desdeFechaHora].
+     * Pedir operaciones con cambio_secuencia > [desdeCambioSecuencia],
+     * ordenadas ascendente de 500 en 500.
      */
-    override suspend fun obtenerDesde(negocioId: String, desdeFechaHora: Long): Result<List<Operacion>> = runCatching {
+    override suspend fun obtenerDesde(negocioId: String, desdeCambioSecuencia: Long): Result<List<Operacion>> = runCatching {
         ejecutarConSesion("operaciones/obtenerDesde") {
             val operacionesDtos = postgrest.from("operaciones")
                 .select(COLUMNAS_OPERACION) {
                     filter {
                         eq("negocio_id", negocioId)
-                        gte("fecha_hora", desdeFechaHora)
+                        gt("cambio_secuencia", desdeCambioSecuencia)
                     }
-                    order("fecha_hora", Order.DESCENDING)
-                    order("id", Order.DESCENDING)
-                    limit(LIMITE_HISTORIAL_DEFECTO)
+                    order("cambio_secuencia", Order.ASCENDING)
+                    limit(500L)
                 }
                 .decodeList<OperacionDto>()
 
@@ -507,6 +510,46 @@ internal open class OperacionRepository(
 
             val historialesPorOperacion = cargarHistorialesSeguro(operacionesDtos.map { it.id })
             operacionesDtos.map { dto ->
+                dto.toDomain(historialesPorOperacion[dto.id] ?: emptyList())
+            }
+        }
+    }
+
+    /**
+     * Recuperación de abiertas: pide operaciones con estado SIN_ASIGNAR o ASIGNADA, paginado, sin filtro de tiempo.
+     */
+    override suspend fun obtenerAbiertas(negocioId: String): Result<List<Operacion>> = runCatching {
+        ejecutarConSesion("operaciones/obtenerAbiertas") {
+            val todasAbiertas = mutableListOf<OperacionDto>()
+            var offset = 0
+            val limit = 500
+            var continuar = true
+
+            while (continuar) {
+                val pagina = postgrest.from("operaciones")
+                    .select(COLUMNAS_OPERACION) {
+                        filter {
+                            eq("negocio_id", negocioId)
+                            isIn("estado", listOf(EstadoOperacion.SIN_ASIGNAR, EstadoOperacion.ASIGNADA))
+                        }
+                        order("fecha_hora", Order.DESCENDING)
+                        order("id", Order.DESCENDING)
+                        range(offset.toLong(), (offset + limit - 1).toLong())
+                    }
+                    .decodeList<OperacionDto>()
+
+                todasAbiertas.addAll(pagina)
+                if (pagina.size < limit) {
+                    continuar = false
+                } else {
+                    offset += limit
+                }
+            }
+
+            if (todasAbiertas.isEmpty()) return@ejecutarConSesion emptyList()
+
+            val historialesPorOperacion = cargarHistorialesSeguro(todasAbiertas.map { it.id })
+            todasAbiertas.map { dto ->
                 dto.toDomain(historialesPorOperacion[dto.id] ?: emptyList())
             }
         }
@@ -584,7 +627,8 @@ internal open class OperacionRepository(
         @SerialName("fecha_creacion") val fechaCreacion: Long? = null,
         @SerialName("notif_snapshot_titulo") val notifSnapshotTitulo: String? = null,
         @SerialName("notif_snapshot_texto") val notifSnapshotTexto: String? = null,
-        @SerialName("notif_snapshot_app") val notifSnapshotApp: String? = null
+        @SerialName("notif_snapshot_app") val notifSnapshotApp: String? = null,
+        @SerialName("cambio_secuencia") val cambioSecuencia: Long? = null
     )
 
     @Serializable
@@ -626,7 +670,8 @@ internal fun Operacion.toDto(fechaCreacion: Long? = null) = OperacionRepository.
     fechaCreacion = fechaCreacion ?: this.fechaCreacion,
     notifSnapshotTitulo = notifSnapshotTitulo ?: pagador,
     notifSnapshotTexto = notifSnapshotTexto,
-    notifSnapshotApp = notifSnapshotApp
+    notifSnapshotApp = notifSnapshotApp,
+    cambioSecuencia = cambioSecuencia
 )
 
 private fun CambioDeEstado.toDto(operacionId: String) = OperacionRepository.CambioDeEstadoDto(
@@ -657,7 +702,8 @@ private fun OperacionRepository.OperacionDto.toDomain(historial: List<OperacionR
     fechaCreacion = fechaCreacion,
     notifSnapshotTitulo = notifSnapshotTitulo,
     notifSnapshotTexto = notifSnapshotTexto,
-    notifSnapshotApp = notifSnapshotApp
+    notifSnapshotApp = notifSnapshotApp,
+    cambioSecuencia = cambioSecuencia
 )
 
 private fun OperacionRepository.CambioDeEstadoDto.toDomain() = CambioDeEstado(

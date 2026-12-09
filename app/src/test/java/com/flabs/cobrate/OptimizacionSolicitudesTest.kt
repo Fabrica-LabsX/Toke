@@ -388,4 +388,55 @@ class OptimizacionSolicitudesTest {
         assertNotNull(parseada)
         assertEquals(EstadoOperacion.CONFIRMADA, parseada!!.estado)
     }
+
+    @Test
+    fun reconciliarDelta_usaCursorCambioSecuenciaYPaginaDe500En500() = runTest {
+        CuentaStore.iniciarSesion(Cuenta(id = "uid-1", username = "dueno", ultimoAcceso = 1L, fechaCreacion = 1L))
+        NegocioStore.sincronizar(listOf(Negocio("neg-1", "N1", TipoNegocio.OTRO, "uid-1")))
+        InMemoryOperationStore.limpiar()
+
+        val op1 = op("op-sec-1", "neg-1", fechaHora = 1000L).copy(cambioSecuencia = 100L)
+        val op2 = op("op-sec-2", "neg-1", fechaHora = 2000L).copy(cambioSecuencia = 200L)
+
+        val repoCursor = FakeSyncRepo(
+            onObtenerDesde = { negId, desdeSeq ->
+                if (desdeSeq == 0L) {
+                    Result.success(listOf(op1, op2))
+                } else {
+                    Result.success(emptyList())
+                }
+            }
+        )
+
+        InMemoryOperationStore.reconciliarDelta("neg-1", repositoryOverride = repoCursor)
+        val resultado = InMemoryOperationStore.operaciones.value
+        assertEquals(2, resultado.size)
+        assertTrue(resultado.any { it.id == "op-sec-1" })
+        assertTrue(resultado.any { it.id == "op-sec-2" })
+    }
+
+    @Test
+    fun recuperarAbiertas_recuperaSinAsignarYAsignadasPaginadas() = runTest {
+        CuentaStore.iniciarSesion(Cuenta(id = "uid-1", username = "dueno", ultimoAcceso = 1L, fechaCreacion = 1L))
+        NegocioStore.sincronizar(listOf(Negocio("neg-1", "N1", TipoNegocio.OTRO, "uid-1")))
+        InMemoryOperationStore.limpiar()
+
+        val opAbierta = op("op-abierta", "neg-1", fechaHora = 1000L).copy(estado = EstadoOperacion.SIN_ASIGNAR)
+
+        val repoAbiertas = object : OperacionRepositoryContract {
+            override suspend fun crear(operacion: Operacion) = Result.success(operacion)
+            override suspend fun obtenerPorId(id: String) = Result.success(null)
+            override suspend fun obtenerDelNegocio(negocioId: String) = Result.success(listOf(opAbierta))
+            override suspend fun obtenerDesde(negocioId: String, desdeCambioSecuencia: Long): Result<List<Operacion>> = Result.success(emptyList())
+            override suspend fun obtenerAbiertas(negocioId: String): Result<List<Operacion>> = Result.success(listOf(opAbierta))
+            override suspend fun obtenerDeVariosNegocios(negocioIds: List<String>): Result<List<Operacion>> = Result.success(emptyList())
+            override suspend fun reclamar(operacionId: String) = Result.success(ResultadoReclamo(true, "ok"))
+            override suspend fun confirmarPago(operacionId: String) = Result.success(ResultadoConfirmarPago(true, "ok"))
+        }
+
+        InMemoryOperationStore.recuperarAbiertas("neg-1", repositoryOverride = repoAbiertas)
+        val resultado = InMemoryOperationStore.operaciones.value
+        assertEquals(1, resultado.size)
+        assertEquals("op-abierta", resultado.first().id)
+    }
 }

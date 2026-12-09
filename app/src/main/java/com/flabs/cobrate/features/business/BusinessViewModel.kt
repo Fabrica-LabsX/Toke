@@ -780,15 +780,12 @@ class BusinessViewModel : ViewModel() {
             com.flabs.cobrate.core.logic.SolicitudMetricas.registrarEvitadaPorCache("operaciones/historial")
             return Result.success(Unit)
         }
-        val marca = if (!forzar) InMemoryOperationStore.ultimaMarcaOperacion(negocioId) else null
-        val operacionRepo = OperacionRepository()
-        if (marca != null) {
-            val delta = operacionRepo.obtenerDesde(negocioId, (marca - 60_000L).coerceAtLeast(0L))
-            if (delta.isSuccess) {
-                delta.getOrThrow().forEach { InMemoryOperationStore.aplicarCambioRemotoRealtime(it) }
-                return Result.success(Unit)
-            }
+        if (!forzar) {
+            InMemoryOperationStore.reconciliarDelta(negocioId)
+            InMemoryOperationStore.recuperarAbiertas(negocioId)
+            return Result.success(Unit)
         }
+        val operacionRepo = OperacionRepository()
         val resOps = operacionRepo.obtenerDeVariosNegocios(listOf(negocioId))
         if (resOps.isSuccess) {
             val ops = resOps.getOrThrow()

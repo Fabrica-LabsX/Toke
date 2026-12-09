@@ -5,9 +5,12 @@ package com.flabs.cobrate.core.data
 
 import android.content.Context
 import android.util.Log
+import com.flabs.cobrate.core.logic.CategoriaResultadoNotificacion
 import com.flabs.cobrate.core.logic.LogSeguro
 import com.flabs.cobrate.core.logic.NetworkMonitor
 import com.flabs.cobrate.core.logic.OperationNotifier
+import com.flabs.cobrate.core.logic.ResultadoNotificacion
+import com.flabs.cobrate.core.logic.categoria
 import com.flabs.cobrate.core.model.CambioDeEstado
 import com.flabs.cobrate.core.model.EstadoOperacion
 import com.flabs.cobrate.core.model.Operacion
@@ -31,6 +34,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -90,6 +95,7 @@ internal object RealtimeSyncManager {
     private var ultimaReconciliacionPrimerPlanoMs: Long = 0L
     private const val MIN_RECONCILIACION_PRIMER_PLANO_MS = 10_000L
     private const val MAX_REINTENTOS_CANAL_RELACION = 5
+    private val verificationMutex = Mutex()
 
     /**
      * Inicia la escucha de eventos de Realtime para los negocios indicados sincronizando exactamente los canales.
@@ -287,43 +293,49 @@ internal object RealtimeSyncManager {
     }
 
     private suspend fun verificarCanalesYRefetchDelta(context: Context) {
-        val target = negociosConfigurados
-        OperacionesRealtimeListener.canalesNoSuscritos(target).forEach { id ->
-            OperacionesRealtimeListener.resuscribir(id)
-        }
-        MetodoDeCobroRealtimeListener.canalesNoSuscritos(target).forEach { id ->
-            MetodoDeCobroRealtimeListener.resuscribir(id)
-        }
-        val uid = activeSessionUid
-        if (uid != null) {
-            val chRel = synchronized(managedChannels) { managedChannels["relaciones_$uid"] }
-            if (chRel == null || chRel.status.value == RealtimeChannel.Status.UNSUBSCRIBED) {
-                resuscribirCanalRelacion("relaciones_$uid") { escucharRelacionesCuenta(context) }
+        verificationMutex.withLock {
+            val target = negociosConfigurados
+            OperacionesRealtimeListener.canalesNoSuscritos(target).forEach { id ->
+                OperacionesRealtimeListener.resuscribir(id)
             }
-            val negociosDueno = NegocioStore.negocios.value.filter { it.dueñoCuentaId == uid && it.id in target }
-            negociosDueno.forEach { neg ->
-                val key = "relaciones_negocio_${neg.id}"
-                val chNeg = synchronized(managedChannels) { managedChannels[key] }
-                if (chNeg == null || chNeg.status.value == RealtimeChannel.Status.UNSUBSCRIBED) {
-                    resuscribirCanalRelacion(key) { escucharRelacionesDelNegocio(neg.id) }
+            MetodoDeCobroRealtimeListener.canalesNoSuscritos(target).forEach { id ->
+                MetodoDeCobroRealtimeListener.resuscribir(id)
+            }
+            com.flabs.cobrate.core.data.SesionUnicaStore.resuscribirSiEsNecesario()
+            com.flabs.cobrate.features.mantenimiento.MantenimientoStore.resuscribirSiEsNecesario()
+            val uid = activeSessionUid
+            if (uid != null) {
+                val chRel = synchronized(managedChannels) { managedChannels["relaciones_$uid"] }
+                if (chRel == null || chRel.status.value == RealtimeChannel.Status.UNSUBSCRIBED) {
+                    resuscribirCanalRelacion("relaciones_$uid") { escucharRelacionesCuenta(context) }
+                }
+                val negociosDueno = NegocioStore.negocios.value.filter { it.dueñoCuentaId == uid && it.id in target }
+                negociosDueno.forEach { neg ->
+                    val key = "relaciones_negocio_${neg.id}"
+                    val chNeg = synchronized(managedChannels) { managedChannels[key] }
+                    if (chNeg == null || chNeg.status.value == RealtimeChannel.Status.UNSUBSCRIBED) {
+                        resuscribirCanalRelacion(key) { escucharRelacionesDelNegocio(neg.id) }
+                    }
+                }
+                target.forEach { negocioId ->
+                    if (negocioId in negociosSinRealtime) return@forEach
+                    val key = "negocio_$negocioId"
+                    val chNeg = synchronized(managedChannels) { managedChannels[key] }
+                    if (chNeg == null || chNeg.status.value == RealtimeChannel.Status.UNSUBSCRIBED) {
+                        resuscribirCanalRelacion(key) { escucharNegocio(negocioId) }
+                    }
                 }
             }
-            target.forEach { negocioId ->
-                if (negocioId in negociosSinRealtime) return@forEach
-                val key = "negocio_$negocioId"
-                val chNeg = synchronized(managedChannels) { managedChannels[key] }
-                if (chNeg == null || chNeg.status.value == RealtimeChannel.Status.UNSUBSCRIBED) {
-                    resuscribirCanalRelacion(key) { escucharNegocio(negocioId) }
-                }
-            }
+            reconciliarDeltaNegocios(target)
         }
-        reconciliarDeltaNegocios(target)
     }
 
     private suspend fun reconciliarDeltaNegocios(negocioIds: Set<String>) {
         negocioIds.forEach { id ->
             runCatching { InMemoryOperationStore.reconciliarDelta(id) }
                 .onFailure { LogSeguro.w(TAG, "Error en refetch delta para ${id.take(8)}", it) }
+            runCatching { InMemoryOperationStore.recuperarAbiertas(id) }
+                .onFailure { LogSeguro.w(TAG, "Error recuperando abiertas para ${id.take(8)}", it) }
             runCatching { NegocioStore.refrescarNegocio(id) }
                 .onFailure { LogSeguro.w(TAG, "Error refrescando negocio ${id.take(8)}", it) }
         }
@@ -417,11 +429,8 @@ internal object RealtimeSyncManager {
         when (action) {
             is PostgresAction.Delete -> {
                 val id = action.oldRecord["id"]?.jsonPrimitive?.contentOrNull ?: return
-                val negocioId = action.oldRecord["negocio_id"]?.jsonPrimitive?.contentOrNull ?: return
-                if (negocioId !in negociosConfigurados) {
-                    LogSeguro.d(TAG, "Evento Realtime DELETE ignorado: negocio ${negocioId.take(8)} fuera de alcance")
-                    return
-                }
+                val opLocal = InMemoryOperationStore.operaciones.value.find { it.id == id }
+                val negocioId = opLocal?.negocioId ?: action.oldRecord["negocio_id"]?.jsonPrimitive?.contentOrNull
                 LogSeguro.d(TAG, "Evento Realtime DELETE aplicado a caché (${id.take(8)})")
                 InMemoryOperationStore.eliminarPorIdRemoto(id, negocioId)
                 return
@@ -463,7 +472,11 @@ internal object RealtimeSyncManager {
                     // CAPA 65 (P2): solo INSERT en vivo por Realtime (o push FCM) dispara notificación y voz.
                     if (action is PostgresAction.Insert && opParaNotificar != null) {
                         com.flabs.cobrate.core.logic.RegistroAvisos.asegurarCargado(context)
-                        OperationNotifier.notificar(context, opParaNotificar, esEventoEnVivo = true)
+                        val resNotif = OperationNotifier.notificar(context, opParaNotificar, esEventoEnVivo = true)
+                        if (resNotif.categoria == com.flabs.cobrate.core.logic.CategoriaResultadoNotificacion.FALLO_REINTENTABLE) {
+                            LogSeguro.w(TAG, "Notificación Realtime falló con resultado reintentable (${opParaNotificar.id.take(8)}). Reprogramando...")
+                            reprogramarNotificacion(context, opParaNotificar)
+                        }
                     }
                     // Reconciliación en segundo plano para completar historial sin bloquear ni sobrescribir si falla
                     if (opDirecta != null) {
@@ -476,6 +489,23 @@ internal object RealtimeSyncManager {
                 }
             }
             else -> return
+        }
+    }
+
+    private fun reprogramarNotificacion(context: Context, operacion: Operacion) {
+        scope.launch {
+            var reintento = 0
+            val maxReintentos = 3
+            while (reintento < maxReintentos) {
+                delay((reintento + 1) * 3000L)
+                if (!validarSesion()) break
+                val res = OperationNotifier.notificar(context, operacion, esEventoEnVivo = true)
+                if (res.categoria != com.flabs.cobrate.core.logic.CategoriaResultadoNotificacion.FALLO_REINTENTABLE) {
+                    LogSeguro.d(TAG, "Reintento de notificación concluido para ${operacion.id.take(8)} con $res")
+                    break
+                }
+                reintento++
+            }
         }
     }
 
@@ -504,6 +534,7 @@ internal object RealtimeSyncManager {
             .resolverPagadorDesdeSnapshot(snapshotTitulo, snapshotTexto)
             ?: baseLocal?.pagador
         val fechaCreacion = record["fecha_creacion"]?.jsonPrimitive?.longOrNull ?: baseLocal?.fechaCreacion
+        val cambioSecuencia = record["cambio_secuencia"]?.jsonPrimitive?.longOrNull ?: baseLocal?.cambioSecuencia
         val historial = baseLocal?.historial ?: listOf(CambioDeEstado(fechaHora, estado))
 
         return Operacion(
@@ -522,6 +553,7 @@ internal object RealtimeSyncManager {
             notifSnapshotTitulo = snapshotTitulo,
             notifSnapshotTexto = snapshotTexto,
             notifSnapshotApp = snapshotApp,
+            cambioSecuencia = cambioSecuencia,
         )
     }
 
@@ -767,8 +799,14 @@ internal object RealtimeSyncManager {
                     RelacionCuentaNegocioStore.sincronizarNegocio(negocioId, relacionesActuales)
                 }
                 is PostgresAction.Delete -> {
-                    val cuentaId = action.oldRecord["cuenta_id"]?.jsonPrimitive?.contentOrNull ?: return
-                    RelacionCuentaNegocioStore.quitarRelacion(negocioId, cuentaId)
+                    var cuentaId = action.oldRecord["cuenta_id"]?.jsonPrimitive?.contentOrNull
+                    if (cuentaId == null) {
+                        val relLocal = RelacionCuentaNegocioStore.relaciones.value.find { it.negocioId == negocioId }
+                        cuentaId = relLocal?.cuentaId
+                    }
+                    if (cuentaId != null) {
+                        RelacionCuentaNegocioStore.quitarRelacion(negocioId, cuentaId)
+                    }
                 }
                 else -> return
             }
@@ -800,12 +838,19 @@ internal object RealtimeSyncManager {
                     }
                 }
                 is PostgresAction.Delete -> {
-                    val cuentaId = action.oldRecord["cuenta_id"]?.jsonPrimitive?.contentOrNull ?: return
-                    val negocioId = action.oldRecord["negocio_id"]?.jsonPrimitive?.contentOrNull ?: return
-                    val relacionesFiltradas = RelacionCuentaNegocioStore.relaciones.value.filterNot {
-                        it.cuentaId == cuentaId && it.negocioId == negocioId
+                    var cuentaId = action.oldRecord["cuenta_id"]?.jsonPrimitive?.contentOrNull
+                    var negocioId = action.oldRecord["negocio_id"]?.jsonPrimitive?.contentOrNull
+                    if (cuentaId == null || negocioId == null) {
+                        val relLocal = RelacionCuentaNegocioStore.relaciones.value.firstOrNull()
+                        cuentaId = cuentaId ?: relLocal?.cuentaId
+                        negocioId = negocioId ?: relLocal?.negocioId
                     }
-                    RelacionCuentaNegocioStore.sincronizar(cuentaId, relacionesFiltradas)
+                    if (cuentaId != null && negocioId != null) {
+                        val relacionesFiltradas = RelacionCuentaNegocioStore.relaciones.value.filterNot {
+                            it.cuentaId == cuentaId && it.negocioId == negocioId
+                        }
+                        RelacionCuentaNegocioStore.sincronizar(cuentaId, relacionesFiltradas)
+                    }
                 }
                 else -> return
             }

@@ -155,7 +155,8 @@ class WorkerMirrorTest {
                 monto = 15.0,
                 estado = EstadoOperacion.CONFIRMADA,
                 origen = OrigenOperacion.Detectada("ev-1"),
-                fechaHora = 100_000L
+                fechaHora = 100_000L,
+                cambioSecuencia = 1L
             )
             val opNueva = Operacion(
                 id = "op-nueva",
@@ -163,7 +164,8 @@ class WorkerMirrorTest {
                 monto = 30.0,
                 estado = EstadoOperacion.SIN_ASIGNAR,
                 origen = OrigenOperacion.Detectada("ev-2"),
-                fechaHora = 200_000L
+                fechaHora = 200_000L,
+                cambioSecuencia = 2L
             )
             InMemoryOperationStore.aplicarCambioRemotoRealtime(opAntigua)
 

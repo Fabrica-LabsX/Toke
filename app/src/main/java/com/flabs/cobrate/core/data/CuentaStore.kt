@@ -310,15 +310,9 @@ object CuentaStore {
                     }
                 }
                 for (negocioId in negociosParaDelta) {
-                    val marca = InMemoryOperationStore.ultimaMarcaOperacion(negocioId) ?: continue
-                    val desde = (marca - 60_000L).coerceAtLeast(0L)
-                    operacionRepo.obtenerDesde(negocioId, desde).onSuccess { deltaOps ->
-                        if (cuentaId == _sesionActual.value?.id && generation == currentSyncGeneration) {
-                            deltaOps.forEach { InMemoryOperationStore.aplicarCambioRemotoRealtime(it) }
-                        }
-                    }.onFailure { err ->
-                        if (errorOperaciones == null) errorOperaciones = err
-                        LogSeguro.w("CuentaStore", "[SYNC-WARN] Fallo menor en delta de operaciones", err)
+                    if (cuentaId == _sesionActual.value?.id && generation == currentSyncGeneration) {
+                        InMemoryOperationStore.reconciliarDelta(negocioId)
+                        InMemoryOperationStore.recuperarAbiertas(negocioId)
                     }
                 }
             }
