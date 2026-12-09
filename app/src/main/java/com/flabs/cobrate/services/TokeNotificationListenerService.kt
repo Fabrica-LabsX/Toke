@@ -332,10 +332,15 @@ class TokeNotificationListenerService : NotificationListenerService() {
 
                 // Si ya existe en memoria una operación muy reciente del mismo método, evitar duplicar.
                 val tipoMetodo = MapeoAppsMetodoDeCobro.metodoDeCobroPara(paquete)
-                val yaExisteEnStore = tipoMetodo != null && InMemoryOperationStore.operaciones.value.any { op ->
-                    op.metodoPago == tipoMetodo &&
-                        kotlin.math.abs(op.fechaHora - sbn.postTime) <= VENTANA_DEDUPE_OPERACION_MS
-                }
+                val yaExisteEnStore = tipoMetodo != null && (
+                    InMemoryOperationStore.operaciones.value.any { op ->
+                        op.metodoPago == tipoMetodo &&
+                            kotlin.math.abs(op.fechaHora - sbn.postTime) <= VENTANA_DEDUPE_OPERACION_MS
+                    } || InMemoryOperationStore.sinRegistrarPorCuota.value.any { op ->
+                        op.metodoPago == tipoMetodo &&
+                            kotlin.math.abs(op.fechaHora - sbn.postTime) <= VENTANA_DEDUPE_OPERACION_MS
+                    }
+                )
                 if (yaExisteEnStore) {
                     bufferPendientes.intentarReservarParaProcesar(dedupeKey, ahoraMs)
                     continue

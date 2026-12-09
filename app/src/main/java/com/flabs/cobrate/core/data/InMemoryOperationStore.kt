@@ -39,6 +39,9 @@ object InMemoryOperationStore {
     private val _operaciones = MutableStateFlow<List<Operacion>>(emptyList())
     val operaciones: StateFlow<List<Operacion>> = _operaciones
 
+    private val _sinRegistrarPorCuota = MutableStateFlow<List<Operacion>>(emptyList())
+    val sinRegistrarPorCuota: StateFlow<List<Operacion>> = _sinRegistrarPorCuota
+
     private val _estadoLocalPorOperacion = MutableStateFlow<Map<String, EstadoSincronizacion>>(emptyMap())
     val estadoLocalPorOperacion: StateFlow<Map<String, EstadoSincronizacion>> = _estadoLocalPorOperacion
 
@@ -89,6 +92,7 @@ object InMemoryOperationStore {
                     if (newUid != currentSessionUid) {
                         currentSessionUid = newUid
                         _operaciones.value = emptyList()
+                        _sinRegistrarPorCuota.value = emptyList()
                         _pendientesAsignacion.value = emptyList()
                         _estadoLocalPorOperacion.value = emptyMap()
                         ultimaMarcaPorNegocio.clear()
@@ -101,26 +105,59 @@ object InMemoryOperationStore {
         }
     }
 
+    internal fun inicioDiaLimaMs(timestampMs: Long = System.currentTimeMillis()): Long {
+        val zoneId = java.time.ZoneId.of("America/Lima")
+        val zdt = java.time.Instant.ofEpochMilli(timestampMs).atZone(zoneId)
+        return zdt.toLocalDate().atStartOfDay(zoneId).toInstant().toEpochMilli()
+    }
+
+    internal fun esDeHoyLima(op: Operacion, ahoraMs: Long = System.currentTimeMillis()): Boolean {
+        val inicioDia = inicioDiaLimaMs(ahoraMs)
+        val fechaOp = op.fechaCreacion ?: op.fechaHora
+        return fechaOp >= inicioDia
+    }
+
+    private fun verificarYNotificarCuotaAgotada(context: Context, uid: String) {
+        val prefs = context.getSharedPreferences("cuota_aviso_store", Context.MODE_PRIVATE)
+        val hoyLima = java.time.LocalDate.now(java.time.ZoneId.of("America/Lima")).toString()
+        val clave = "aviso_cuota_agotada_$uid"
+        val ultimoAviso = prefs.getString(clave, null)
+        if (ultimoAviso != hoyLima) {
+            prefs.edit().putString(clave, hoyLima).apply()
+            com.flabs.cobrate.core.logic.AndroidNotifier.mostrar(
+                context,
+                "Te quedaste sin cuota",
+                "Te quedaste sin cuota. Actualiza a un plan superior o espera al día siguiente",
+                com.flabs.cobrate.core.logic.AndroidNotifier.NOTIF_ID_CUOTA_AGOTADA
+            )
+        }
+    }
+
     internal suspend fun cargarDeDisco(uid: String) {
         currentSessionUid = uid
-        val guardadas = localStore?.leerUnaVez(uid) ?: emptyList()
-        val (pendAsig, pendCuota) = leerPendientesOverride?.invoke(uid) ?: Pair(
+        val guardadasRaw = localStore?.leerUnaVez(uid) ?: emptyList()
+        val (pendAsig, pendCuotaRaw) = leerPendientesOverride?.invoke(uid) ?: Pair(
             localStore?.leerPendientesAsignacion(uid) ?: emptyList(),
             localStore?.leerPendientesCuota(uid) ?: emptyList(),
         )
         if (currentSessionUid != uid) return
-        val combinadas = (guardadas + pendCuota).distinctBy { it.id }
+
+        val idsPendCuota = pendCuotaRaw.map { it.id }.toSet()
+        val guardadas = guardadasRaw.filterNot { it.id in idsPendCuota }
+        val pendCuotaVigentes = pendCuotaRaw.filter { esDeHoyLima(it) }.distinctBy { it.id }
+
         val actuales = _operaciones.value
         _operaciones.value = if (actuales.isEmpty()) {
-            combinadas
+            guardadas
         } else {
             val idsEnMemoria = actuales.map { it.id }.toSet()
-            actuales + combinadas.filter { it.id !in idsEnMemoria }
+            actuales + guardadas.filter { it.id !in idsEnMemoria }
         }
-        if (pendCuota.isNotEmpty()) {
-            _estadoLocalPorOperacion.value = _estadoLocalPorOperacion.value +
-                pendCuota.associate { it.id to EstadoSincronizacion.PENDIENTE_CUOTA }
-        }
+
+        val sinRegActuales = _sinRegistrarPorCuota.value
+        val idsSinReg = sinRegActuales.map { it.id }.toSet()
+        _sinRegistrarPorCuota.value = (sinRegActuales + pendCuotaVigentes.filter { it.id !in idsSinReg }).filter { esDeHoyLima(it) }
+
         if (pendAsig.isNotEmpty()) {
             val idsAsig = _pendientesAsignacion.value.map { it.id }.toSet()
             _pendientesAsignacion.value = _pendientesAsignacion.value + pendAsig.filter { it.id !in idsAsig }
@@ -214,10 +251,18 @@ object InMemoryOperationStore {
             }
 
             if (com.flabs.cobrate.features.planes.PlanLogica.esCuotaAgotada(error?.message)) {
-                LogSeguro.w("InMemoryOperationStore", "Cobro retenido en memoria: pendiente por cuota diaria")
-                _estadoLocalPorOperacion.value = _estadoLocalPorOperacion.value + (operacion.id to EstadoSincronizacion.PENDIENTE_CUOTA)
-                if (_operaciones.value.none { it.id == operacion.id }) {
-                    _operaciones.value = _operaciones.value + operacion
+                LogSeguro.w("InMemoryOperationStore", "Cobro rechazado por cuota agregándose a sinRegistrarPorCuota")
+                com.flabs.cobrate.features.planes.PlanStore.marcarCuotaAgotada(operacion.negocioId)
+                if (esDeHoyLima(operacion)) {
+                    if (_sinRegistrarPorCuota.value.none { it.id == operacion.id }) {
+                        _sinRegistrarPorCuota.value = _sinRegistrarPorCuota.value + operacion
+                    }
+                }
+                appContext?.let { ctx ->
+                    val uid = CuentaStore.sesionActual.value?.id
+                    if (uid != null && esDuenoOAdminEnNegocio(operacion.negocioId, uid)) {
+                        verificarYNotificarCuotaAgotada(ctx, uid)
+                    }
                 }
                 persistir()
                 return Result.failure(error!!)
@@ -291,7 +336,7 @@ object InMemoryOperationStore {
         val soloLocalesDelNegocio = operacionLocales.filter { 
             // Solo sobreviven los cobros que aún no llegaron al servidor; los demás ya no existen allá.
             it.negocioId == negocioIdSincronizado && it.id !in idsRemotos &&
-                (it.id in idsOffline || it.id in idsEnVuelo || _estadoLocalPorOperacion.value[it.id] == EstadoSincronizacion.PENDIENTE_CUOTA)
+                (it.id in idsOffline || it.id in idsEnVuelo)
         }
 
         _operaciones.value = deOtrosNegocios + resultadoMerge + soloLocalesDelNegocio
@@ -552,6 +597,7 @@ object InMemoryOperationStore {
         ultimaSincronizacionMsPorNegocio.clear()
         ultimaMarcaPorNegocio.clear()
         _operaciones.value = emptyList()
+        _sinRegistrarPorCuota.value = emptyList()
         _estadoLocalPorOperacion.value = emptyMap()
         _pendientesAsignacion.value = emptyList()
         currentSessionUid = null
@@ -560,11 +606,12 @@ object InMemoryOperationStore {
     internal suspend fun persistir() {
         val uid = currentSessionUid ?: return
         val snapshot = _operaciones.value
-        val pendientesCuota = snapshot.filter { _estadoLocalPorOperacion.value[it.id] == EstadoSincronizacion.PENDIENTE_CUOTA }
+        val sinRegistrarCuotaFiltradas = _sinRegistrarPorCuota.value.filter { esDeHoyLima(it) }
+        _sinRegistrarPorCuota.value = sinRegistrarCuotaFiltradas
         val pendientesAsig = _pendientesAsignacion.value
-        guardarPendientesOverride?.invoke(uid, pendientesAsig, pendientesCuota)
+        guardarPendientesOverride?.invoke(uid, pendientesAsig, sinRegistrarCuotaFiltradas)
         val store = localStore ?: return
         store.guardar(uid, snapshot)
-        store.guardarPendientes(uid, pendientesAsig, pendientesCuota)
+        store.guardarPendientes(uid, pendientesAsig, sinRegistrarCuotaFiltradas)
     }
 }

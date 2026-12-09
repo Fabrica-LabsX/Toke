@@ -87,16 +87,20 @@ class ListenerYResolucionNegocioTest {
         )
     }
 
-    private fun operacionPrueba(id: String, negocioId: String, eventoId: String): Operacion = Operacion(
-        id = id,
-        negocioId = negocioId,
-        metodoPago = TipoMetodoCobro.YAPE,
-        monto = 10.0,
-        estado = EstadoOperacion.SIN_ASIGNAR,
-        origen = OrigenOperacion.Detectada(eventoId),
-        fechaHora = 1_000L,
-        historial = listOf(CambioDeEstado(1_000L, EstadoOperacion.SIN_ASIGNAR))
-    )
+    private fun operacionPrueba(id: String, negocioId: String, eventoId: String): Operacion {
+        val ahora = System.currentTimeMillis()
+        return Operacion(
+            id = id,
+            negocioId = negocioId,
+            metodoPago = TipoMetodoCobro.YAPE,
+            monto = 10.0,
+            estado = EstadoOperacion.SIN_ASIGNAR,
+            origen = OrigenOperacion.Detectada(eventoId),
+            fechaHora = ahora,
+            fechaCreacion = ahora,
+            historial = listOf(CambioDeEstado(ahora, EstadoOperacion.SIN_ASIGNAR))
+        )
+    }
 
     // ---- T1: Resolución de negocio ----
 
@@ -369,7 +373,7 @@ class ListenerYResolucionNegocioTest {
     // ---- T7: Cuota agotada ----
 
     @Test
-    fun t7_rechazoPorCuota_marcaPendientePorCuotaEnMemoriaNoError() = runBlocking {
+    fun t7_rechazoPorCuota_vaASinRegistrarPorCuota_y_noAOperaciones() = runBlocking {
         InMemoryOperationStore.limpiar()
         val op = operacionPrueba("op-cuota-1", "A", "evt-cuota-1")
         val repoCuotaAgotada = OperacionRepository(
@@ -384,11 +388,8 @@ class ListenerYResolucionNegocioTest {
 
         val res = InMemoryOperationStore.agregar(op, repositoryOverride = repoCuotaAgotada)
         assertTrue(res.isFailure)
-        assertTrue(InMemoryOperationStore.operaciones.value.any { it.id == "op-cuota-1" })
-        assertEquals(
-            EstadoSincronizacion.PENDIENTE_CUOTA,
-            InMemoryOperationStore.estadoLocalPorOperacion.value["op-cuota-1"]
-        )
+        assertFalse(InMemoryOperationStore.operaciones.value.any { it.id == "op-cuota-1" })
+        assertTrue(InMemoryOperationStore.sinRegistrarPorCuota.value.any { it.id == "op-cuota-1" })
     }
 
     // ---- C1, C2, C3 ----
@@ -426,16 +427,67 @@ class ListenerYResolucionNegocioTest {
             InMemoryOperationStore.limpiar()
             assertTrue(InMemoryOperationStore.pendientesAsignacion.value.isEmpty())
             assertTrue(InMemoryOperationStore.operaciones.value.isEmpty())
+            assertTrue(InMemoryOperationStore.sinRegistrarPorCuota.value.isEmpty())
 
             InMemoryOperationStore.cargarDeDisco(uidDueno)
             assertTrue(InMemoryOperationStore.pendientesAsignacion.value.any { it.id == "op-asig-1" })
-            assertTrue(InMemoryOperationStore.operaciones.value.any { it.id == "op-cuota-persist" })
-            assertEquals(
-                EstadoSincronizacion.PENDIENTE_CUOTA,
-                InMemoryOperationStore.estadoLocalPorOperacion.value["op-cuota-persist"]
-            )
+            assertFalse(InMemoryOperationStore.operaciones.value.any { it.id == "op-cuota-persist" })
+            assertTrue(InMemoryOperationStore.sinRegistrarPorCuota.value.any { it.id == "op-cuota-persist" })
         } finally {
             InMemoryOperationStore.guardarPendientesOverride = null
+            InMemoryOperationStore.leerPendientesOverride = null
+        }
+    }
+
+    @Test
+    fun c1_noDuplicaMismoIdEnSinRegistrarPorCuota() = runBlocking {
+        InMemoryOperationStore.limpiar()
+        val op = operacionPrueba("op-duplicada", "A", "evt-dup")
+        val repoCuota = OperacionRepository(
+            proveedorSesion = object : ProveedorSesionOperacion {
+                override suspend fun asegurarTokenVigente(forzarRefresco: Boolean) = Result.success("token")
+            },
+            validadorDueno = { _, _ -> true },
+            sesionLocalUidProvider = { uidDueno },
+            insertorRemoto = { _, _, _ -> throw Exception("CUOTA_AGOTADA") },
+            verificadorOrigenExistente = { false }
+        )
+        InMemoryOperationStore.agregar(op, repositoryOverride = repoCuota)
+        InMemoryOperationStore.agregar(op, repositoryOverride = repoCuota)
+
+        assertEquals(1, InMemoryOperationStore.sinRegistrarPorCuota.value.count { it.id == "op-duplicada" })
+        assertTrue(InMemoryOperationStore.operaciones.value.none { it.id == "op-duplicada" })
+    }
+
+    @Test
+    fun c1_sincronizarNoConservaRechazadosEnOperaciones() = runBlocking {
+        InMemoryOperationStore.limpiar()
+        val remotas = listOf(operacionPrueba("op-remota-1", "A", "evt-rem-1"))
+        InMemoryOperationStore.sincronizar("A", remotas)
+
+        assertEquals(1, InMemoryOperationStore.operaciones.value.size)
+        assertEquals("op-remota-1", InMemoryOperationStore.operaciones.value.first().id)
+        assertTrue(InMemoryOperationStore.sinRegistrarPorCuota.value.isEmpty())
+    }
+
+    @Test
+    fun c1_cargarDeDisco_descartaRechazadosDeDiasAnteriores() = runBlocking {
+        InMemoryOperationStore.limpiar()
+        val ahoraMs = System.currentTimeMillis()
+        val opHoy = operacionPrueba("op-hoy", "A", "evt-hoy").copy(fechaHora = ahoraMs, fechaCreacion = ahoraMs)
+        val opAyer = operacionPrueba("op-ayer", "A", "evt-ayer").copy(fechaHora = ahoraMs - 48 * 3600 * 1000L, fechaCreacion = ahoraMs - 48 * 3600 * 1000L)
+
+        InMemoryOperationStore.leerPendientesOverride = { _ ->
+            Pair(emptyList(), listOf(opHoy, opAyer))
+        }
+
+        try {
+            InMemoryOperationStore.cargarDeDisco(uidDueno)
+
+            assertTrue(InMemoryOperationStore.sinRegistrarPorCuota.value.any { it.id == "op-hoy" })
+            assertFalse(InMemoryOperationStore.sinRegistrarPorCuota.value.any { it.id == "op-ayer" })
+            assertTrue(InMemoryOperationStore.operaciones.value.none { it.id == "op-hoy" || it.id == "op-ayer" })
+        } finally {
             InMemoryOperationStore.leerPendientesOverride = null
         }
     }

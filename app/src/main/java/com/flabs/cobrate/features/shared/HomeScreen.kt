@@ -254,6 +254,10 @@ private fun HomeScreenContent(
     // La cuota es de la cuenta y se comparte entre todos sus negocios: solo vale lo que dice el servidor.
     // Se vuelve a consultar cada vez que llega o cambia un cobro.
     val cuota = if (esTrabajador) null else com.flabs.cobrate.features.planes.cuotaDeHoy(planEstado, 0)
+    val sinRegistrarPorCuota by com.flabs.cobrate.core.data.InMemoryOperationStore.sinRegistrarPorCuota.collectAsState()
+    val sinRegistrarNegocio = remember(sinRegistrarPorCuota, negocio?.id) {
+        if (negocio?.id == null) emptyList() else sinRegistrarPorCuota.filter { it.negocioId == negocio.id }
+    }
     LaunchedEffect(negocio?.id) {
         com.flabs.cobrate.features.planes.PlanStore.refrescar(negocio?.id, forzar = false)
     }
@@ -607,6 +611,7 @@ private fun HomeScreenContent(
                                     esTrabajador = false,
                                     cuota = cuota,
                                     mostrarPendientes = asignacionHabilitada,
+                                    sinRegistrarPorCuota = sinRegistrarNegocio,
                                 )
                             }
 
@@ -935,6 +940,7 @@ private fun ResumenCard(
     esTrabajador: Boolean,
     cuota: com.flabs.cobrate.features.planes.CuotaUi? = null,
     mostrarPendientes: Boolean = true,
+    sinRegistrarPorCuota: List<com.flabs.cobrate.core.model.Operacion> = emptyList(),
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -971,6 +977,25 @@ private fun ResumenCard(
             if (cuota != null) {
                 Spacer(modifier = Modifier.height(8.dp))
                 com.flabs.cobrate.features.planes.CuotaBarra(tokePaleta(), cuota)
+                if (!esTrabajador && cuota.nivel == com.flabs.cobrate.features.planes.NivelCuota.AGOTADA && sinRegistrarPorCuota.isNotEmpty()) {
+                    val cantidadSinReg = sinRegistrarPorCuota.size
+                    val totalSinReg = sinRegistrarPorCuota.sumOf { it.monto }
+                    val textoSinReg = if (cantidadSinReg == 1) {
+                        "1 pago sin registrar por cuota · S/ ${String.format(Locale.US, "%.2f", totalSinReg)}"
+                    } else {
+                        "$cantidadSinReg pagos sin registrar por cuota · S/ ${String.format(Locale.US, "%.2f", totalSinReg)}"
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = textoSinReg,
+                        style = androidx.compose.ui.text.TextStyle(
+                            fontFamily = PlusJakartaSans,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                        ),
+                        color = com.flabs.cobrate.features.planes.colorDeCuota(tokePaleta(), com.flabs.cobrate.features.planes.NivelCuota.AGOTADA),
+                    )
+                }
                 Spacer(modifier = Modifier.height(2.dp))
             }
             Spacer(modifier = Modifier.height(6.dp))

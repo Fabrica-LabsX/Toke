@@ -35,6 +35,7 @@ object AndroidNotifier {
     // IDs estables de notificación (C11 & CAPA 30)
     const val NOTIF_ID_OPERANDO = 5001
     const val NOTIF_ID_ALERTA_METODO_BASE = 6000 // Se suma el ordinal del tipo
+    const val NOTIF_ID_CUOTA_AGOTADA = 7000
 
     @Volatile
     private var canalesDeclarados = false
