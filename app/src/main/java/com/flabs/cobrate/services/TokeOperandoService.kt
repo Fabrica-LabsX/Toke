@@ -13,6 +13,7 @@ import com.flabs.cobrate.core.data.CuentaStore
 import com.flabs.cobrate.core.data.EstadoOperativoStore
 import com.flabs.cobrate.core.data.EstadoNegocioRepository
 import com.flabs.cobrate.core.data.NegocioStore
+import com.flabs.cobrate.core.data.seleccionarNegociosPropios
 import com.flabs.cobrate.core.data.RelacionCuentaNegocioStore
 import com.flabs.cobrate.core.data.SupabaseAuthBridge
 import com.flabs.cobrate.core.logic.AndroidNotifier
@@ -105,17 +106,20 @@ class TokeOperandoService : Service() {
 
     private fun iniciarLatidosDelDueno() {
         latidosJob?.cancel()
-        val uid = CuentaStore.sesionActual.value?.id ?: return
-        val negociosPropios = NegocioStore.negocios.value.filter { it.dueñoCuentaId == uid }
-        if (negociosPropios.isEmpty()) return
-
         latidosJob = serviceScope.launch {
             // Da un breve margen al listener para completar la conexión solicitada al arrancar.
             delay(2_000L)
             while (true) {
-                if (EstadoOperativoStore.encendido.value && TokeNotificationListenerService.estaConectado()) {
-                    negociosPropios.forEach { negocio ->
-                        runCatching { EstadoNegocioRepository().registrarLatido(negocio.id) }
+                val uid = CuentaStore.sesionActual.value?.id
+                if (uid != null) {
+                    val negociosPropios = seleccionarNegociosPropios(NegocioStore.negocios.value, uid)
+                    if (negociosPropios.isNotEmpty() &&
+                        EstadoOperativoStore.encendido.value &&
+                        TokeNotificationListenerService.estaConectado()
+                    ) {
+                        negociosPropios.forEach { negocio ->
+                            runCatching { EstadoNegocioRepository().registrarLatido(negocio.id) }
+                        }
                     }
                 }
                 delay(INTERVALO_LATIDO_MS)
