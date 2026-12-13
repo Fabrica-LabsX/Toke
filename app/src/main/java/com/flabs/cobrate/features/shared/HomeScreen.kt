@@ -885,6 +885,13 @@ private fun HomeTopBarCard(
     onAbrirMas: (() -> Unit)? = null,
     esTrabajador: Boolean = false,
 ) {
+    val estadoServicio = com.flabs.cobrate.features.permisos.rememberEstadoServicio()
+    val listenerConectado by com.flabs.cobrate.services.TokeNotificationListenerService.estadoConexion.collectAsState()
+    val estadoBadgeSync = if (!esTrabajador && negocio != null && !listenerConectado) {
+        com.flabs.cobrate.features.permisos.EstadoServicio.DESACTIVADO
+    } else {
+        estadoServicio
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -937,7 +944,7 @@ private fun HomeTopBarCard(
             Spacer(modifier = Modifier.width(8.dp))
         }
         com.flabs.cobrate.components.BadgeSincronizacion(
-            estado = com.flabs.cobrate.features.permisos.rememberEstadoServicio(),
+            estado = estadoBadgeSync,
             onClick = onAbrirPermisos,
             soloTrabajador = esTrabajador,
         )
