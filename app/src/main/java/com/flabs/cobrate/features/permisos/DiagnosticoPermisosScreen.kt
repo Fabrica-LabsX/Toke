@@ -140,13 +140,14 @@ fun DiagnosticoPermisosScreen(
                     resaltado = accesoNotificaciones && !listenerConectado,
                     onActivar = {
                         if (accesoNotificaciones && !listenerConectado) {
-                            com.flabs.cobrate.services.TokeNotificationListenerService.revincular(context)
+                            com.flabs.cobrate.services.TokeNotificationListenerService.revincularManual(context)
                         } else {
                             PermisosAjustes.abrirAccesoNotificaciones(context)
                         }
                     },
                     textoEstado = if (accesoNotificaciones) (if (listenerConectado) "Escuchando" else "Reconectando") else null,
                     textoBoton = if (accesoNotificaciones && !listenerConectado) "Reconectar" else null,
+                    error = accesoNotificaciones && !listenerConectado,
                 ),
             )
         }

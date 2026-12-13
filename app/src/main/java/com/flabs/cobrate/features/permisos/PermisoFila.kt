@@ -45,6 +45,7 @@ data class PermisoUi(
     val onActivar: () -> Unit,
     val textoEstado: String? = null,
     val textoBoton: String? = null,
+    val error: Boolean = false,
 )
 
 /** Tarjeta con la lista de permisos, separados por una línea. */
@@ -86,14 +87,25 @@ private fun PermisoFila(paleta: TokePaleta, permiso: PermisoUi) {
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = paleta.tileFondo,
-            border = BorderStroke(1.dp, if (permiso.resaltado) paleta.ambar else paleta.bordeControl),
+            border = BorderStroke(
+                1.dp,
+                when {
+                    permiso.error -> TokeRojo
+                    permiso.resaltado -> paleta.ambar
+                    else -> paleta.bordeControl
+                },
+            ),
             modifier = Modifier.size(48.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     painter = painterResource(id = permiso.icono),
                     contentDescription = null,
-                    tint = if (permiso.resaltado) paleta.ambar else paleta.textoPrincipal,
+                    tint = when {
+                        permiso.error -> TokeRojo
+                        permiso.resaltado -> paleta.ambar
+                        else -> paleta.textoPrincipal
+                    },
                     modifier = Modifier.size(24.dp),
                 )
             }
@@ -124,7 +136,7 @@ private fun PermisoFila(paleta: TokePaleta, permiso: PermisoUi) {
         if (permiso.concedido) {
             ChipListo(paleta, permiso.textoEstado ?: "Listo")
         } else {
-            BotonActivar(paleta, permiso.onActivar, permiso.textoBoton ?: "Activar")
+            BotonActivar(paleta, permiso.onActivar, permiso.textoBoton ?: "Activar", permiso.error)
         }
     }
 }
@@ -161,11 +173,16 @@ private fun ChipListo(paleta: TokePaleta, texto: String = "Listo") {
 }
 
 @Composable
-private fun BotonActivar(paleta: TokePaleta, onClick: () -> Unit, texto: String = "Activar") {
+private fun BotonActivar(
+    paleta: TokePaleta,
+    onClick: () -> Unit,
+    texto: String = "Activar",
+    error: Boolean = false,
+) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(9999.dp),
-        color = paleta.seleccionFondo,
+        color = if (error) TokeRojo else paleta.seleccionFondo,
     ) {
         Text(
             text = texto,
@@ -174,7 +191,7 @@ private fun BotonActivar(paleta: TokePaleta, onClick: () -> Unit, texto: String 
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
             ),
-            color = paleta.seleccionTexto,
+            color = if (error) Color.White else paleta.seleccionTexto,
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
         )
     }

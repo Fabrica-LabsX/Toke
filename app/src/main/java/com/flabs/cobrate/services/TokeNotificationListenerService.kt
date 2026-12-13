@@ -861,7 +861,21 @@ class TokeNotificationListenerService : NotificationListenerService() {
             solicitarRebindControlado(context, origen = "llamada_externa")
         }
 
-        private fun solicitarRebindControlado(context: Context, origen: String, forzar: Boolean = false) {
+        fun revincularManual(context: Context) {
+            solicitarRebindControlado(
+                context,
+                origen = "boton_reconectar",
+                forzar = true,
+                contarIntento = false,
+            )
+        }
+
+        private fun solicitarRebindControlado(
+            context: Context,
+            origen: String,
+            forzar: Boolean = false,
+            contarIntento: Boolean = true,
+        ) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
             val appContext = context.applicationContext
             EstadoOperativoStore.init(appContext)
@@ -874,6 +888,7 @@ class TokeNotificationListenerService : NotificationListenerService() {
                     permisoConcedido = permisoConcedido,
                     ahoraMs = System.currentTimeMillis(),
                     forzar = forzar,
+                    contarIntento = contarIntento,
                 )
             ) {
                 is ResultadoSolicitudRebind.Solicitar -> {

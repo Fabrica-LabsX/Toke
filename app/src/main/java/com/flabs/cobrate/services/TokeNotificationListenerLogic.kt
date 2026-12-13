@@ -77,7 +77,8 @@ internal class CoordinadorReconexionListener(
         tokeEncendido: Boolean,
         permisoConcedido: Boolean,
         ahoraMs: Long,
-        forzar: Boolean = false
+        forzar: Boolean = false,
+        contarIntento: Boolean = true,
     ): ResultadoSolicitudRebind {
         if (!tokeEncendido) {
             return ResultadoSolicitudRebind.Omitido("toke_apagado")
@@ -103,7 +104,7 @@ internal class CoordinadorReconexionListener(
 
         rebindPendiente = true
         desvinculacionIntencional = false
-        intentosConsecutivos += 1
+        if (contarIntento) intentosConsecutivos += 1
         ultimoRebindMs = ahoraMs
         return ResultadoSolicitudRebind.Solicitar(intentosConsecutivos)
     }
