@@ -21,6 +21,8 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,6 +73,8 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+
+private const val INTERVALO_CONSULTA_LATIDO_MS = 60_000L
 
 
 private class HomePalette(
@@ -194,6 +198,8 @@ private fun HomeScreenContent(
     val trabajadoresReales by businessViewModel.trabajadoresReales.collectAsState()
     val equipoVisible by businessViewModel.equipoVisible.collectAsState()
     val cuentas by CuentaStore.cuentas.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
 
     val rolActivo by negocioViewModel.rolActivo.collectAsState()
     val rolEfectivo by negocioViewModel.rolEfectivo.collectAsState()
@@ -276,6 +282,28 @@ private fun HomeScreenContent(
                     (it.trabajadorAsignadoId == uid || (!asignacionHabilitada && it.trabajadorAsignadoId == null))
             }
             .maxByOrNull { it.fechaHora }
+    }
+    var estadoConexionLatido by remember(negocio?.id) { mutableStateOf<EstadoConexionNegocio?>(null) }
+    var latidoEn by remember(negocio?.id) { mutableStateOf<Long?>(null) }
+    var serverNow by remember(negocio?.id) { mutableLongStateOf(0L) }
+    LaunchedEffect(esTrabajador, negocio?.id, lifecycleState) {
+        if (!esTrabajador || negocio?.id == null) {
+            estadoConexionLatido = null
+            latidoEn = null
+            serverNow = 0L
+            return@LaunchedEffect
+        }
+        if (!lifecycleState.isAtLeast(Lifecycle.State.STARTED)) return@LaunchedEffect
+        val repository = EstadoNegocioRepository()
+        while (true) {
+            repository.consultarEstado(negocio.id).onSuccess { estado ->
+                estadoConexionLatido = EstadoConexionNegocioLogica.calcular(estado.latidoEn, estado.serverNow)
+                latidoEn = estado.latidoEn
+                serverNow = estado.serverNow
+            }
+            // Ante error se conserva el último estado conocido; si aún no hay resultado, no se muestra pill.
+            kotlinx.coroutines.delay(INTERVALO_CONSULTA_LATIDO_MS)
+        }
     }
 
     val pendientes = remember(operaciones, negocio, asignacionHabilitada) {
@@ -594,6 +622,9 @@ private fun HomeScreenContent(
                                 UltimoCobroCard(
                                     ultimo = ultimoCobro,
                                     nombreTrabajador = sesionActual?.username,
+                                    estadoConexion = estadoConexionLatido,
+                                    latidoEn = latidoEn,
+                                    serverNow = serverNow,
                                 )
                             }
                             item {

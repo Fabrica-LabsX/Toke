@@ -23,9 +23,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -69,9 +72,16 @@ internal fun BotonMasOpciones(onClick: () -> Unit) {
 
 /** "Último cobro recibido": monto grande y tres píldoras (billetera, hace cuánto, quién). */
 @Composable
-internal fun UltimoCobroCard(ultimo: Operacion?, nombreTrabajador: String?) {
+internal fun UltimoCobroCard(
+    ultimo: Operacion?,
+    nombreTrabajador: String?,
+    estadoConexion: EstadoConexionNegocio? = null,
+    latidoEn: Long? = null,
+    serverNow: Long = 0L,
+) {
     val p = tokePaleta()
     val aspecto by PreferenciasAppStore.themeMode.collectAsState()
+    var mostrarDialogoSinConexion by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = p.tarjeta,
@@ -79,7 +89,20 @@ internal fun UltimoCobroCard(ultimo: Operacion?, nombreTrabajador: String?) {
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Último cobro recibido", style = estilo(FontWeight.Bold, 13), color = p.textoSecundario)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Último cobro recibido", style = estilo(FontWeight.Bold, 13), color = p.textoSecundario)
+                when (estadoConexion) {
+                    EstadoConexionNegocio.ACTIVO -> EstadoNegocioPill("Activo", p.verde, p.verdeTexto)
+                    EstadoConexionNegocio.SIN_CONEXION -> EstadoNegocioPill("Sin conexión", p.rojo, Color.White) {
+                        mostrarDialogoSinConexion = true
+                    }
+                    null -> Unit
+                }
+            }
             Text(
                 text = if (ultimo == null) "S/ 0.00" else String.format(Locale.US, "+ S/%,.2f", ultimo.monto),
                 style = estilo(FontWeight.ExtraBold, 34, -0.85f),
@@ -109,6 +132,39 @@ internal fun UltimoCobroCard(ultimo: Operacion?, nombreTrabajador: String?) {
                 }
             }
         }
+    }
+    if (mostrarDialogoSinConexion) {
+        val ultimaSenal = latidoEn?.let {
+            val minutos = ((serverNow - it) / 60_000L).coerceAtLeast(0L)
+            "Última señal: hace $minutos min"
+        }
+        AlertDialog(
+            onDismissRequest = { mostrarDialogoSinConexion = false },
+            title = { Text("El negocio no está recibiendo cobros") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Es posible que el dueño no haya iniciado Toke, tenga sus servicios sin activar o tenga la app desinstalada. Mientras tanto, los cobros de este negocio no llegarán a tu celular. Pídele al dueño que abra Toke y revise que 'Detectando pagos' esté activo.")
+                    if (ultimaSenal != null) Text(ultimaSenal)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { mostrarDialogoSinConexion = false }) { Text("Entendido") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun EstadoNegocioPill(texto: String, fondo: Color, colorTexto: Color, onClick: (() -> Unit)? = null) {
+    val modifier = if (onClick == null) Modifier else Modifier.clickable(onClick = onClick)
+    Surface(modifier = modifier, shape = RoundedCornerShape(9999.dp), color = fondo) {
+        Text(
+            text = texto,
+            style = estilo(FontWeight.Bold, 11),
+            color = colorTexto,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+        )
     }
 }
 

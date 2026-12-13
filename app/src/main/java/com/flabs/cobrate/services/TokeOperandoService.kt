@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.IBinder
 import com.flabs.cobrate.core.data.CuentaStore
 import com.flabs.cobrate.core.data.EstadoOperativoStore
+import com.flabs.cobrate.core.data.EstadoNegocioRepository
 import com.flabs.cobrate.core.data.NegocioStore
 import com.flabs.cobrate.core.data.RelacionCuentaNegocioStore
 import com.flabs.cobrate.core.data.SupabaseAuthBridge
@@ -18,12 +19,21 @@ import com.flabs.cobrate.core.logic.AndroidNotifier
 import com.flabs.cobrate.core.logic.LogSeguro
 import com.flabs.cobrate.core.logic.PermisosChecker
 import com.flabs.cobrate.core.model.EstadoRelacion
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Servicio en primer plano que sostiene la notificación permanente "TOKE está operando" (CAPA 58).
  * Solo opera cuando la sesión es válida, la autenticación ha finalizado, el acceso a notificaciones está concedido y hay un negocio elegible.
  */
 class TokeOperandoService : Service() {
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var latidosJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -88,13 +98,42 @@ class TokeOperandoService : Service() {
             }
         }
 
+        iniciarLatidosDelDueno()
+
         return START_STICKY
+    }
+
+    private fun iniciarLatidosDelDueno() {
+        latidosJob?.cancel()
+        val uid = CuentaStore.sesionActual.value?.id ?: return
+        val negociosPropios = NegocioStore.negocios.value.filter { it.dueñoCuentaId == uid }
+        if (negociosPropios.isEmpty()) return
+
+        latidosJob = serviceScope.launch {
+            // Da un breve margen al listener para completar la conexión solicitada al arrancar.
+            delay(2_000L)
+            while (true) {
+                if (EstadoOperativoStore.encendido.value && TokeNotificationListenerService.estaConectado()) {
+                    negociosPropios.forEach { negocio ->
+                        runCatching { EstadoNegocioRepository().registrarLatido(negocio.id) }
+                    }
+                }
+                delay(INTERVALO_LATIDO_MS)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        latidosJob?.cancel()
+        serviceScope.cancel()
+        super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
         private const val TAG = "TokeOperandoService"
+        private const val INTERVALO_LATIDO_MS = 5 * 60 * 1000L
 
         /**
          * Fuente de verdad compartida para validar si la aplicación cumple todos los requisitos
