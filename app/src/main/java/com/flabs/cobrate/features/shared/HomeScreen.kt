@@ -1220,8 +1220,8 @@ private fun BannerPagosPendientes(
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = paleta.ambarFondo),
-        border = BorderStroke(1.dp, paleta.ambarBorde),
+        colors = CardDefaults.cardColors(containerColor = paleta.ambar),
+        border = BorderStroke(1.dp, paleta.ambar),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -1238,7 +1238,7 @@ private fun BannerPagosPendientes(
             ) {
                 Surface(
                     shape = RoundedCornerShape(9999.dp),
-                    color = homeColors().Chip2Fondo,
+                    color = paleta.ambarTexto,
                     modifier = Modifier.size(28.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -1249,7 +1249,7 @@ private fun BannerPagosPendientes(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                             ),
-                            color = homeColors().Chip2Texto,
+                            color = Color.White,
                         )
                     }
                 }
@@ -1262,7 +1262,7 @@ private fun BannerPagosPendientes(
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
                         ),
-                        color = homeColors().TextoPrincipal,
+                        color = paleta.ambarTexto,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1274,7 +1274,7 @@ private fun BannerPagosPendientes(
                             fontWeight = FontWeight.Normal,
                             fontSize = 12.sp,
                         ),
-                        color = homeColors().TextoSecundario,
+                        color = paleta.ambarTexto,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1289,7 +1289,7 @@ private fun BannerPagosPendientes(
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                     ),
-                    color = homeColors().TextoPrincipal,
+                    color = paleta.ambarTexto,
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
@@ -1299,7 +1299,7 @@ private fun BannerPagosPendientes(
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
                     ),
-                    color = homeColors().TextoSecundario,
+                    color = paleta.ambarTexto,
                 )
             }
         }
