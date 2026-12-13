@@ -190,6 +190,19 @@ object MantenimientoStore {
 
     private fun iniciarRealtime() {
         scope.launch {
+            val canalPrevio = canal
+            canal = null
+            if (canalPrevio != null) {
+                runCatching {
+                    if (canalPrevio.status.value != io.github.jan.supabase.realtime.RealtimeChannel.Status.UNSUBSCRIBED) {
+                        canalPrevio.unsubscribe()
+                    }
+                    SupabaseClientProvider.supabase.realtime.removeChannel(canalPrevio)
+                }.onFailure {
+                    LogSeguro.w(TAG, "Error cerrando canal previo de mantenimiento", it)
+                }
+            }
+
             val ch = runCatching {
                 SupabaseClientProvider.supabase.realtime.channel("estado_servicio_rt") {}
             }.onFailure {

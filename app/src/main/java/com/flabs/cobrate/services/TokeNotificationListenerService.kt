@@ -775,6 +775,7 @@ class TokeNotificationListenerService : NotificationListenerService() {
         private val _estadoConexion = MutableStateFlow(false)
         val estadoConexion: StateFlow<Boolean> = _estadoConexion.asStateFlow()
 
+        private val companionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val coordinadorReconexion = CoordinadorReconexionListener()
         private val bufferPendientes = BufferNotificacionesPendientes()
 
@@ -795,7 +796,7 @@ class TokeNotificationListenerService : NotificationListenerService() {
                     .apply()
                 solicitarRebindControlado(appContext, origen = "actualizacion_app", forzar = true)
 
-                instance?.serviceScope?.launch {
+                companionScope.launch {
                     delay(3000L)
                     val conectado = estaConectado()
                     val pendienteToggle = prefs.getBoolean("toggle_componente_pendiente_$actualCode", false)
