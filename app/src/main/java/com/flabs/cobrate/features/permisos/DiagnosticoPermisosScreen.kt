@@ -147,7 +147,6 @@ fun DiagnosticoPermisosScreen(
                     },
                     textoEstado = if (accesoNotificaciones) (if (listenerConectado) "Escuchando" else "Reconectando") else null,
                     textoBoton = if (accesoNotificaciones && !listenerConectado) "Reconectar" else null,
-                    error = accesoNotificaciones && !listenerConectado,
                 ),
             )
         }
@@ -198,7 +197,12 @@ fun DiagnosticoPermisosScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            PermisosBanner(paleta = paleta, estado = estado, soloTrabajador = soloTrabajador)
+            PermisosBanner(
+                paleta = paleta,
+                estado = estado,
+                soloTrabajador = soloTrabajador,
+                listenerDesconectado = requiereAcceso && accesoNotificaciones && !listenerConectado,
+            )
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = "PERMISOS DE ESTE CELULAR",

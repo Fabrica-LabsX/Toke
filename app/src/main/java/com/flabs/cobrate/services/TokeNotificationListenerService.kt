@@ -778,6 +778,8 @@ class TokeNotificationListenerService : NotificationListenerService() {
         private val companionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val coordinadorReconexion = CoordinadorReconexionListener()
         private val bufferPendientes = BufferNotificacionesPendientes()
+        @Volatile
+        private var ultimoReintentoManualMs: Long = 0L
 
         fun estaConectado(): Boolean =
             coordinadorReconexion.conectado && instance != null
@@ -862,12 +864,31 @@ class TokeNotificationListenerService : NotificationListenerService() {
         }
 
         fun revincularManual(context: Context) {
+            val ahora = System.currentTimeMillis()
+            synchronized(this) {
+                if (ahora - ultimoReintentoManualMs < 10_000L) {
+                    LogSeguro.d(TAG_LOG, "LISTENER_REBIND_SKIPPED origen=boton_reconectar motivo=cooldown_manual")
+                    return
+                }
+                ultimoReintentoManualMs = ahora
+            }
             solicitarRebindControlado(
                 context,
                 origen = "boton_reconectar",
                 forzar = true,
                 contarIntento = false,
             )
+            val appContext = context.applicationContext
+            companionScope.launch {
+                delay(3000L)
+                if (!estaConectado() &&
+                    EstadoOperativoStore.encendido.value &&
+                    PermisosChecker.accesoNotificacionesConcedido(appContext)
+                ) {
+                    LogSeguro.d(TAG_LOG, "LISTENER_REBIND_FALLBACK origen=boton_reconectar acción=toggle_componente")
+                    ejecutarToggleComponentePackageManager(appContext)
+                }
+            }
         }
 
         private fun solicitarRebindControlado(

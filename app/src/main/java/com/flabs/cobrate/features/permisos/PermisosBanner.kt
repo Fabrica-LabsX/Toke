@@ -40,8 +40,19 @@ fun PermisosBanner(
     paleta: TokePaleta,
     estado: EstadoServicio,
     soloTrabajador: Boolean = false,
+    listenerDesconectado: Boolean = false,
 ) {
-    val datos = when (estado) {
+    val datos = if (listenerDesconectado && !soloTrabajador) {
+        DatosBanner(
+            color = Rojo,
+            fondo = paleta.tarjeta,
+            borde = paleta.borde,
+            icono = TokeIcons.Bloqueado,
+            titulo = "Sincronización interrumpida",
+            mensaje = "El servicio de notificaciones no está conectado. Toca Reconectar para volver a recibir cobros.",
+            etiqueta = "Desconectado",
+        )
+    } else when (estado) {
         EstadoServicio.OPERATIVO -> DatosBanner(
             color = paleta.verde,
             fondo = paleta.tarjeta,
