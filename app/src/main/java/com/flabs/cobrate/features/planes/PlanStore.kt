@@ -85,6 +85,7 @@ object PlanStore {
             _estado.value = estadosPorNegocio[negocioId]
         }
         val mutex = mutexPorNegocio.computeIfAbsent(negocioId) { Mutex() }
+        var planActualizadoDesdeServidor = false
         mutex.withLock {
             val ahora = ahoraFn()
             val cacheado = estadosPorNegocio[negocioId]
@@ -94,7 +95,8 @@ object PlanStore {
                     _estado.value = cacheado
                 }
                 SolicitudMetricas.registrarEvitadaPorCache("rpc/estado_plan")
-                return
+                planActualizadoDesdeServidor = true
+                return@withLock
             }
             runCatching {
                 consultarRpc(negocioId)
@@ -110,19 +112,28 @@ object PlanStore {
                 val uid = com.flabs.cobrate.core.data.CuentaStore.sesionActual.value?.id
                 val esMiNegocio = uid != null && com.flabs.cobrate.core.data.NegocioStore.negocios.value
                     .find { n -> n.id == negocioId }?.dueñoCuentaId == uid
-                if (esMiNegocio) registrarPlanVisto(uid, nuevo.plan)
+                if (esMiNegocio) registrarPlanVisto(uid, nuevo.plan, nuevo.esProPromocional)
+                planActualizadoDesdeServidor = true
             }.onFailure {
                 LogSeguro.w("PlanStore", "No se pudo consultar el plan; conservando caché previa si existe", it)
             }
         }
+        if (planActualizadoDesdeServidor) {
+            com.flabs.cobrate.core.data.InMemoryOperationStore.procesarPendientesPorCuota(
+                negocioId,
+                estadoPara(negocioId) ?: return,
+            )
+        }
     }
 
     /** El último plan visto se guarda por cuenta, para que cambiar de cuenta no parezca una activación. */
-    private fun registrarPlanVisto(cuentaId: String, nuevo: Plan) {
+    private fun registrarPlanVisto(cuentaId: String, nuevo: Plan, esProPromocional: Boolean) {
         val prefs = contexto?.getSharedPreferences(PREFS, Context.MODE_PRIVATE) ?: return
         val clave = "${CLAVE_PLAN_VISTO}_$cuentaId"
         val anterior = prefs.getString(clave, null)?.let { runCatching { Plan.valueOf(it) }.getOrNull() }
-        if (PlanLogica.esActivacionNueva(anterior, nuevo)) _activacionPendiente.value = true
+        val activadoAhora = PlanLogica.esActivacionNueva(anterior, nuevo) ||
+            (anterior == null && nuevo == Plan.PRO && esProPromocional)
+        if (activadoAhora) _activacionPendiente.value = true
         prefs.edit().putString(clave, nuevo.name).apply()
     }
 
@@ -146,6 +157,16 @@ object PlanStore {
         if (negocioActualPlanId == targetId) {
             _estado.value = actualizado
         }
+    }
+
+    /** Ajusta localmente el uso después de insertar una tanda de cobros históricos. */
+    fun registrarCobrosHistoricosInsertados(negocioId: String, cantidad: Int) {
+        if (cantidad <= 0) return
+        val actual = estadoPara(negocioId) ?: return
+        val actualizado = actual.copy(usadas = (actual.usadas + cantidad).coerceAtMost(actual.limite ?: Int.MAX_VALUE))
+        estadosPorNegocio[negocioId] = actualizado
+        ultimaConsultaPorNegocio.remove(negocioId)
+        if (negocioActualPlanId == negocioId) _estado.value = actualizado
     }
 
     fun limpiar() {

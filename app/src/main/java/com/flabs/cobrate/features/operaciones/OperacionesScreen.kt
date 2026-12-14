@@ -52,6 +52,7 @@ fun OperacionesScreen(
     onBack: (() -> Unit)? = null,
     onReclamarOperacion: ((String) -> Unit)? = null,
     onSeleccionarOperacion: ((String) -> Unit)? = null,
+    nombreAutorOperacion: (Operacion) -> String? = { null },
 ) {
     val paleta = tokePaleta()
     val esOscuro = tokeEsOscuro()
@@ -74,14 +75,14 @@ fun OperacionesScreen(
         }
     }
 
-    val visibles = remember(operaciones, filtros, asignacionHabilitada) {
-        FiltroOperaciones.aplicar(operaciones, filtros, System.currentTimeMillis(), asignacionHabilitada)
-    }
-    val porAsignar = remember(visibles, asignacionHabilitada) {
-        if (asignacionHabilitada) visibles.filter { it.estado == EstadoOperacion.SIN_ASIGNAR } else emptyList()
-    }
-    val recibidas = remember(visibles, asignacionHabilitada) {
-        if (asignacionHabilitada) visibles.filter { it.estado != EstadoOperacion.SIN_ASIGNAR } else visibles
+    val visibles = remember(operaciones, filtros, asignacionHabilitada, nombreAutorOperacion) {
+        FiltroOperaciones.aplicar(
+            operaciones = operaciones,
+            filtros = filtros,
+            ahora = System.currentTimeMillis(),
+            asignacionHabilitada = asignacionHabilitada,
+            nombreAutor = nombreAutorOperacion,
+        )
     }
     val totalPendientes = remember(operaciones, asignacionHabilitada) {
         FiltroOperaciones.contarPendientes(operaciones, asignacionHabilitada)
@@ -116,7 +117,7 @@ fun OperacionesScreen(
                 CampoBusqueda(
                     paleta = paleta,
                     texto = filtros.texto,
-                    placeholder = "Buscar cliente o monto...",
+                    placeholder = "Buscar por nombre, monto o billetera...",
                     onTextoCambia = { filtrosElegidos = filtrosElegidos.copy(texto = it) },
                 )
             }
@@ -138,32 +139,14 @@ fun OperacionesScreen(
                 }
             }
 
-            if (porAsignar.isNotEmpty()) {
-                item {
-                    EncabezadoSeccion(
-                        paleta = paleta,
-                        titulo = "Por asignar",
-                        insignia = porAsignar.size,
-                    )
-                }
-                items(porAsignar, key = { it.id }) { op ->
+            items(visibles, key = { it.id }) { op ->
+                if (asignacionHabilitada && op.estado == EstadoOperacion.SIN_ASIGNAR) {
                     OperacionPendienteFila(
                         paleta = paleta,
                         operacion = op,
                         onAsignar = { onReclamarOperacion?.invoke(op.id) },
                     )
-                }
-            }
-
-            if (recibidas.isNotEmpty()) {
-                item {
-                    EncabezadoSeccion(
-                        paleta = paleta,
-                        titulo = "Cobros recibidos",
-                        textoDerecha = if (recibidas.size == 1) "1 detectado" else "${recibidas.size} detectados",
-                    )
-                }
-                items(recibidas, key = { it.id }) { op ->
+                } else {
                     OperacionRecibidaFila(
                         paleta = paleta,
                         operacion = op,

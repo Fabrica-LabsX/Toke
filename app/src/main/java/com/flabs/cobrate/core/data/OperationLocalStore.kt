@@ -108,7 +108,8 @@ private fun Operacion.aDto(): OperacionLocalDto =
         fechaCreacion = fechaCreacion,
         notifSnapshotTitulo = notifSnapshotTitulo,
         notifSnapshotTexto = notifSnapshotTexto,
-        notifSnapshotApp = notifSnapshotApp
+        notifSnapshotApp = notifSnapshotApp,
+        historica = historica,
     )
 
 /** Representa el [OrigenOperacion] como un tag para persistencia. */
@@ -139,7 +140,8 @@ private fun OperacionLocalDto.aModelo(): Operacion? {
         fechaCreacion = fechaCreacion,
         notifSnapshotTitulo = notifSnapshotTitulo,
         notifSnapshotTexto = notifSnapshotTexto,
-        notifSnapshotApp = notifSnapshotApp
+        notifSnapshotApp = notifSnapshotApp,
+        historica = historica,
     )
 }
 

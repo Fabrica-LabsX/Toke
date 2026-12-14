@@ -15,6 +15,7 @@ import com.flabs.cobrate.core.data.ConfiguracionDeVozStore
 import com.flabs.cobrate.core.data.CuentaStore
 import com.flabs.cobrate.core.data.EstadoOperativoStore
 import com.flabs.cobrate.core.data.EstadoServiciosStore
+import com.flabs.cobrate.core.data.EstadoNegocioRepository
 import com.flabs.cobrate.core.data.EstadoSesion
 import com.flabs.cobrate.core.data.EstadoSincronizacionRemota
 import com.flabs.cobrate.core.data.InMemoryOperationStore
@@ -22,6 +23,7 @@ import com.flabs.cobrate.core.data.InvitacionStore
 import com.flabs.cobrate.core.data.MetodoDeCobroStore
 import com.flabs.cobrate.core.data.NegocioStore
 import com.flabs.cobrate.core.data.RelacionCuentaNegocioStore
+import com.flabs.cobrate.core.data.seleccionarNegociosPropios
 import com.flabs.cobrate.core.data.SupabaseAuthBridge
 import com.flabs.cobrate.core.logic.AndroidNotifier
 import com.flabs.cobrate.core.logic.AppsDePagoConfiables
@@ -87,6 +89,11 @@ class TokeNotificationListenerService : NotificationListenerService() {
         if (eraRebindPendiente) {
             LogSeguro.d(TAG_LOG, "LISTENER_REBIND_CONFIRMED pid=${Process.myPid()} t=${marcaTiempo()}")
         }
+        val versionConectada = obtenerVersionCode(this)
+        getSharedPreferences("toke_listener_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("toggle_componente_pendiente_$versionConectada", false)
+            .apply()
 
         // Cancelar monitores anteriores si existían (idempotencia en reconexiones)
         sessionMonitorJob?.cancel()
@@ -102,6 +109,7 @@ class TokeNotificationListenerService : NotificationListenerService() {
         iniciarMonitoreoSesion()
         iniciarMonitoreoContextoListo()
         recuperarNotificacionesActivasRecientes()
+        publicarLatidosAlReconectar()
     }
 
     private fun inicializarStores(context: Context) {
@@ -180,6 +188,7 @@ class TokeNotificationListenerService : NotificationListenerService() {
             "LISTENER_DISCONNECTED pid=${Process.myPid()} t=${marcaTiempo()} recuperar=$debeRecuperar destroyed=$serviceDestroyed"
         )
         instance = null
+        limpiarLatidosAlDesconectar()
         sessionMonitorJob?.cancel()
         sessionMonitorJob = null
         contextReadyMonitorJob?.cancel()
@@ -196,6 +205,38 @@ class TokeNotificationListenerService : NotificationListenerService() {
             }
         }
         super.onListenerDisconnected()
+    }
+
+    private fun publicarLatidosAlReconectar() {
+        serviceScope.launch {
+            // Espera a que se restauren la sesión y los negocios antes de publicar presencia.
+            delay(1_500L)
+            val uid = currentSessionUid ?: CuentaStore.sesionActual.value?.id ?: return@launch
+            val propios = seleccionarNegociosPropios(NegocioStore.negocios.value, uid)
+            val repo = EstadoNegocioRepository()
+            propios.forEach { negocio ->
+                if (currentSessionUid != uid || !estaConectado()) return@launch
+                repo.registrarLatido(negocio.id).onFailure {
+                    LogSeguro.w(TAG_LOG, "No se pudo restaurar el latido tras reconectar el listener", it)
+                }
+            }
+        }
+    }
+
+    private fun limpiarLatidosAlDesconectar() {
+        val uid = currentSessionUid ?: CuentaStore.sesionActual.value?.id ?: return
+        val propios = seleccionarNegociosPropios(NegocioStore.negocios.value, uid)
+        if (propios.isEmpty()) return
+        // El sistema puede llamar onListenerDisconnected después de onDestroy; usa el scope
+        // del proceso, que sobrevive a la destrucción de esta instancia del listener.
+        companionScope.launch {
+            val repo = EstadoNegocioRepository()
+            propios.forEach { negocio ->
+                repo.marcarListenerDesconectado(negocio.id).onFailure {
+                    LogSeguro.w(TAG_LOG, "No se pudo limpiar el latido al desconectar el listener", it)
+                }
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -786,16 +827,23 @@ class TokeNotificationListenerService : NotificationListenerService() {
 
         fun checkUpdateAndRecoverListener(context: Context) {
             val appContext = context.applicationContext
+            EstadoOperativoStore.init(appContext)
             val prefs = appContext.getSharedPreferences("toke_listener_prefs", Context.MODE_PRIVATE)
             val actualCode = obtenerVersionCode(appContext)
             val guardadoCode = prefs.getLong("ultimo_version_code", -1L)
 
             if (actualCode != guardadoCode) {
                 LogSeguro.d(TAG_LOG, "Actualización detectada (versionCode: $guardadoCode -> $actualCode). Solicitando rebind forzado...")
+                val puedeEscuchar = EstadoOperativoStore.encendido.value &&
+                    PermisosChecker.accesoNotificacionesConcedido(appContext)
                 prefs.edit()
                     .putLong("ultimo_version_code", actualCode)
-                    .putBoolean("toggle_componente_pendiente_$actualCode", true)
+                    .putBoolean("toggle_componente_pendiente_$actualCode", puedeEscuchar)
                     .apply()
+                if (!puedeEscuchar) {
+                    LogSeguro.d(TAG_LOG, "Recuperación por actualización omitida: TOKE apagado o acceso a notificaciones no concedido.")
+                    return
+                }
                 solicitarRebindControlado(appContext, origen = "actualizacion_app", forzar = true)
 
                 companionScope.launch {

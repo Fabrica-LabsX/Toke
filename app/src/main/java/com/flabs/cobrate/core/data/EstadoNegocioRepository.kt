@@ -13,6 +13,15 @@ import io.github.jan.supabase.postgrest.rpc
 
 /** RPCs de latido del negocio; el servidor determina el instante del latido. */
 class EstadoNegocioRepository {
+    suspend fun marcarListenerDesconectado(negocioId: String): Result<Boolean> = runCatching {
+        SupabaseProveedorSesionOperacion.ejecutarConSesion("negocio_latido/desconectar") {
+            SupabaseClientProvider.supabase.postgrest.rpc(
+                function = "marcar_listener_desconectado",
+                parameters = buildJsonObject { put("p_negocio_id", negocioId) },
+            ).decodeAs<Boolean>()
+        }
+    }
+
     suspend fun registrarLatido(negocioId: String): Result<Long> = runCatching {
         SupabaseProveedorSesionOperacion.ejecutarConSesion("negocio_latido/registrar") {
             SupabaseClientProvider.supabase.postgrest.rpc(

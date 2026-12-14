@@ -283,14 +283,15 @@ class FlujoCobrosYNotificacionesTest {
         assertEquals("com.bcp.innovacxion.yapeapp", parseada.notifSnapshotApp)
         assertEquals("Juan P.", parseada.pagador)
 
-        // Con 0 o 1 trabajador activo (asignacionHabilitada = false): usa título original de Yape
+        // Sin asignación manual: el título identifica siempre el negocio, sin copiar texto de Yape.
         val unTrabajadorBasico = NotificacionesInternas.notificacionCobro(
             operacion = parseada,
             modoCauteloso = false,
             asignacionHabilitada = false,
+            nombreNegocio = "Mercado Central",
         )
-        assertEquals("Confirmación de Pago", unTrabajadorBasico.titulo)
-        assertEquals("Yape! Juan P. te envió un pago por S/ 25.50", unTrabajadorBasico.texto)
+        assertEquals("Nuevo pago recibido - Mercado Central", unTrabajadorBasico.titulo)
+        assertEquals("Juan P. te ha yapeado S/ 25.50 - Mercado Central", unTrabajadorBasico.texto)
         assertFalse(unTrabajadorBasico.texto.contains("Pago confirmado", ignoreCase = true))
 
         // Con 2+ trabajadores activos y ASIGNADA: título "Nuevo pago asignado", cuerpo original de Yape
@@ -298,17 +299,19 @@ class FlujoCobrosYNotificacionesTest {
             operacion = parseada,
             modoCauteloso = false,
             asignacionHabilitada = true,
+            nombreNegocio = "Mercado Central",
         )
-        assertEquals("Nuevo pago asignado", dosTrabajadoresBasico.titulo)
-        assertEquals("Yape! Juan P. te envió un pago por S/ 25.50", dosTrabajadoresBasico.texto)
+        assertEquals("Nuevo pago asignado - Mercado Central", dosTrabajadoresBasico.titulo)
+        assertEquals("Juan P. te ha yapeado S/ 25.50 - Mercado Central", dosTrabajadoresBasico.texto)
 
         // En modo cauteloso o sin voz básica: texto genérico sin nombre ni monto
         val cautelosoUnTrabajador = NotificacionesInternas.notificacionCobro(
             operacion = parseada,
             modoCauteloso = true,
             asignacionHabilitada = false,
+            nombreNegocio = "Mercado Central",
         )
-        assertEquals("Nuevo pago recibido", cautelosoUnTrabajador.titulo)
+        assertEquals("Nuevo pago recibido - Mercado Central", cautelosoUnTrabajador.titulo)
         assertFalse(cautelosoUnTrabajador.texto.contains("Juan"))
         assertFalse(cautelosoUnTrabajador.texto.contains("25.50"))
         assertFalse(cautelosoUnTrabajador.texto.contains("Pago confirmado", ignoreCase = true))

@@ -507,7 +507,7 @@ class NotificacionConfiabilidadTest {
         )
 
         assertEquals(ResultadoNotificacion.MOSTRADA, resultado)
-        assertEquals("Nuevo pago recibido", tituloPublicado)
+        assertEquals("Nuevo pago recibido - Tienda", tituloPublicado)
         assertEquals("Tienes un nuevo pago registrado", textoPublicado)
         assertEquals(EstadoRegistroAviso.PUBLICADA, RegistroAvisos.estadoDe(operacionMinima.id))
     }

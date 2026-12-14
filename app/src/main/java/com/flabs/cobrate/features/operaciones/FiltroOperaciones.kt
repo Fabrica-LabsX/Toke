@@ -7,6 +7,8 @@ import com.flabs.cobrate.core.model.EstadoOperacion
 import com.flabs.cobrate.core.model.MetodoDeCobro
 import com.flabs.cobrate.core.model.Operacion
 import com.flabs.cobrate.core.model.TipoMetodoCobro
+import com.flabs.cobrate.core.logic.PagadorExtractor
+import java.text.Normalizer
 import java.util.Locale
 
 /**
@@ -70,6 +72,7 @@ object FiltroOperaciones {
         filtros: FiltrosOperaciones,
         ahora: Long,
         asignacionHabilitada: Boolean = true,
+        nombreAutor: (Operacion) -> String? = { null },
     ): List<Operacion> {
         val inicioHoy = inicioDelDia(ahora)
         val inicioAyer = inicioDeHaceDias(ahora, 1)
@@ -80,8 +83,8 @@ object FiltroOperaciones {
                 PestanaOperaciones.PENDIENTES -> !asignacionHabilitada || op.estado == EstadoOperacion.SIN_ASIGNAR
                 PestanaOperaciones.TODAS -> true
             }
-            val cumpleBusqueda = coincideBusqueda(op, filtros.texto)
-            val cumpleTiempo = when (filtros.rango) {
+            val cumpleBusqueda = coincideBusqueda(op, filtros.texto, nombreAutor(op))
+            val cumpleTiempo = filtros.texto.isNotBlank() || when (filtros.rango) {
                 RangoTiempo.HOY -> op.fechaHora >= inicioHoy
                 RangoTiempo.AYER -> op.fechaHora >= inicioAyer && op.fechaHora < inicioHoy
                 RangoTiempo.ANTEAYER -> op.fechaHora >= inicioAnteayer && op.fechaHora < inicioAyer
@@ -116,10 +119,39 @@ object FiltroOperaciones {
     fun contarPendientes(operaciones: List<Operacion>, asignacionHabilitada: Boolean = true): Int =
         if (!asignacionHabilitada) 0 else operaciones.count { it.estado == EstadoOperacion.SIN_ASIGNAR }
 
-    private fun coincideBusqueda(op: Operacion, texto: String): Boolean {
+    internal fun coincideBusqueda(op: Operacion, texto: String, nombreAutor: String? = null): Boolean {
         if (texto.isBlank()) return true
-        val consulta = texto.trim().lowercase()
-        val montoTexto = "%.2f".format(Locale.US, op.monto)
-        return montoTexto.contains(consulta) || op.id.lowercase().contains(consulta)
+        val consulta = normalizar(texto)
+        val pagador = op.pagador?.takeIf { it.isNotBlank() }
+            ?: PagadorExtractor.resolverPagadorDesdeSnapshot(op.notifSnapshotTitulo, op.notifSnapshotTexto)
+        val textos = listOfNotNull(
+            op.id,
+            pagador,
+            nombreAutor,
+            op.metodoPago?.name,
+        ).map(::normalizar)
+
+        if (textos.any { it.contains(consulta) }) return true
+
+        val consultaMonto = normalizarConsultaMonto(texto)?.toDoubleOrNull()
+            ?: return false
+        if (montoEnCentavos(op.monto) == montoEnCentavos(consultaMonto)) return true
+        // Un monto entero también sirve como prefijo: "25" encuentra 25.00 y 25.50.
+        return consultaMonto % 1.0 == 0.0 && op.monto.toLong() == consultaMonto.toLong()
     }
+
+    private fun normalizar(texto: String): String = Normalizer
+        .normalize(texto, Normalizer.Form.NFD)
+        .replace("\\p{Mn}+".toRegex(), "")
+        .replace("*", "")
+        .lowercase(Locale.ROOT)
+        .trim()
+
+    private fun normalizarConsultaMonto(texto: String): String? {
+        val sinMoneda = texto.trim().replace(Regex("(?i)^s\\s*/\\s*"), "")
+        val monto = sinMoneda.replace(" ", "").replace(',', '.')
+        return monto.takeIf { it.isNotEmpty() && it.all { c -> c.isDigit() || c == '.' || c == '-' } }
+    }
+
+    private fun montoEnCentavos(monto: Double): Long = kotlin.math.round(monto * 100.0).toLong()
 }

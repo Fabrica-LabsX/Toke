@@ -127,13 +127,15 @@ internal class NegocioRepository {
     }
 
     /** Activa o desactiva "Avisar en voz alta" para el negocio en Supabase (solo dueño). */
-    suspend fun actualizarVozNegocio(negocioId: String, vozActiva: Boolean): Result<Unit> = runCatching {
+    suspend fun actualizarVozNegocio(negocioId: String, vozActiva: Boolean, modo: com.flabs.cobrate.core.model.ModoVoz, velocidad: Float): Result<Unit> = runCatching {
         SupabaseProveedorSesionOperacion.ejecutarConSesion("negocios/actualizarVoz") {
             postgrest.rpc(
                 function = "actualizar_voz_negocio",
                 parameters = buildJsonObject {
                     put("p_negocio_id", negocioId)
                     put("p_voz_activa", vozActiva)
+                    put("p_modo_voz", modo.name)
+                    put("p_velocidad_voz", velocidad)
                 }
             )
             Unit
@@ -188,7 +190,9 @@ internal class NegocioRepository {
         @SerialName("tipo") val tipo: TipoNegocio,
         @SerialName("dueno_cuenta_id") val duenoCuentaId: String,
         @SerialName("color_marca") val colorMarca: String? = null,
-        @SerialName("voz_activa") val vozActiva: Boolean = true
+        @SerialName("voz_activa") val vozActiva: Boolean = true,
+        @SerialName("modo_voz") val modoVoz: String = "CAUTELOSO",
+        @SerialName("velocidad_voz") val velocidadVoz: Float = 1.0f
     )
 
     @Serializable
@@ -208,7 +212,9 @@ internal fun Negocio.toDto() = NegocioRepository.NegocioDto(
     tipo = tipo,
     duenoCuentaId = dueñoCuentaId,
     colorMarca = colorMarca,
-    vozActiva = vozActiva
+    vozActiva = vozActiva,
+    modoVoz = modoVoz.name,
+    velocidadVoz = velocidadVoz
 )
 
 internal fun NegocioRepository.NegocioDto.toDomain() = Negocio(
@@ -217,5 +223,7 @@ internal fun NegocioRepository.NegocioDto.toDomain() = Negocio(
     tipo = tipo,
     dueñoCuentaId = duenoCuentaId,
     colorMarca = colorMarca,
-    vozActiva = vozActiva
+    vozActiva = vozActiva,
+    modoVoz = runCatching { com.flabs.cobrate.core.model.ModoVoz.valueOf(modoVoz) }.getOrDefault(com.flabs.cobrate.core.model.ModoVoz.CAUTELOSO),
+    velocidadVoz = velocidadVoz
 )

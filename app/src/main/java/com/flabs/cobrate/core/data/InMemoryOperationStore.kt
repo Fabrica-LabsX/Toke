@@ -11,6 +11,7 @@ import com.flabs.cobrate.core.logic.NetworkMonitor
 import com.flabs.cobrate.core.model.Operacion
 import com.flabs.cobrate.core.model.EstadoOperacion
 import com.flabs.cobrate.core.model.OrigenOperacion
+import com.flabs.cobrate.core.model.CambioDeEstado
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +35,11 @@ import java.util.concurrent.atomic.AtomicLong
  */
 object InMemoryOperationStore {
 
+    private const val MAX_EDAD_PENDIENTE_CUOTA_MS = 4L * 24 * 60 * 60 * 1000
+    private const val NOTIF_ID_LIMITE_PENDIENTES_CUOTA = 7001
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var limpiezaPendientesCuotaIniciada = false
 
     private val _operaciones = MutableStateFlow<List<Operacion>>(emptyList())
     val operaciones: StateFlow<List<Operacion>> = _operaciones
@@ -47,6 +52,8 @@ object InMemoryOperationStore {
 
     private val _pendientesAsignacion = MutableStateFlow<List<Operacion>>(emptyList())
     val pendientesAsignacion: StateFlow<List<Operacion>> = _pendientesAsignacion
+    private val mutexPendientesCuota = Mutex()
+    private val mutexProcesamientoPendientesCuota = Mutex()
 
     private var currentSessionUid: String? = null
 
@@ -109,35 +116,50 @@ object InMemoryOperationStore {
                 }
             }
         }
-    }
-
-    internal fun inicioDiaLimaMs(timestampMs: Long = System.currentTimeMillis()): Long {
-        val zoneId = java.time.ZoneId.of("America/Lima")
-        val zdt = java.time.Instant.ofEpochMilli(timestampMs).atZone(zoneId)
-        return zdt.toLocalDate().atStartOfDay(zoneId).toInstant().toEpochMilli()
-    }
-
-    internal fun esDeHoyLima(op: Operacion, ahoraMs: Long = System.currentTimeMillis()): Boolean {
-        val inicioDia = inicioDiaLimaMs(ahoraMs)
-        val fechaOp = op.fechaCreacion ?: op.fechaHora
-        return fechaOp >= inicioDia
-    }
-
-    private fun verificarYNotificarCuotaAgotada(context: Context, uid: String) {
-        val prefs = context.getSharedPreferences("cuota_aviso_store", Context.MODE_PRIVATE)
-        val hoyLima = java.time.LocalDate.now(java.time.ZoneId.of("America/Lima")).toString()
-        val clave = "aviso_cuota_agotada_$uid"
-        val ultimoAviso = prefs.getString(clave, null)
-        if (ultimoAviso != hoyLima) {
-            prefs.edit().putString(clave, hoyLima).apply()
-            com.flabs.cobrate.core.logic.AndroidNotifier.mostrar(
-                context,
-                "Te quedaste sin cuota",
-                "Te quedaste sin cuota. Actualiza a un plan superior o espera al día siguiente",
-                com.flabs.cobrate.core.logic.AndroidNotifier.NOTIF_ID_CUOTA_AGOTADA
-            )
+        if (!limpiezaPendientesCuotaIniciada) {
+            limpiezaPendientesCuotaIniciada = true
+            scope.launch {
+                while (true) {
+                    kotlinx.coroutines.delay(60 * 60 * 1000L)
+                    val uid = currentSessionUid ?: continue
+                    mutexPendientesCuota.withLock {
+                        if (currentSessionUid != uid) return@withLock
+                        val vigentes = pendientesCuotaVigentes(_sinRegistrarPorCuota.value)
+                        if (vigentes != _sinRegistrarPorCuota.value) {
+                            _sinRegistrarPorCuota.value = vigentes
+                            persistir()
+                        }
+                    }
+                }
+            }
         }
     }
+
+    private fun verificarYNotificarLimitePendientesCuota(context: Context, uid: String) {
+        val prefs = context.getSharedPreferences("cuota_aviso_store", Context.MODE_PRIVATE)
+        val hoyLima = java.time.LocalDate.now(java.time.ZoneId.of("America/Lima")).toString()
+        val clave = "aviso_limite_pendientes_cuota_$uid"
+        if (!debeNotificarLimitePendientesCuota(prefs.getString(clave, null), hoyLima)) return
+
+        prefs.edit().putString(clave, hoyLima).apply()
+        com.flabs.cobrate.core.logic.AndroidNotifier.mostrar(
+            context,
+            "Límite de cobros superado",
+            "Haz alcanzado el total de cobros, no se pueden guardar más cobros",
+            NOTIF_ID_LIMITE_PENDIENTES_CUOTA
+        )
+    }
+
+    internal fun debeNotificarLimitePendientesCuota(ultimoAvisoLima: String?, hoyLima: String): Boolean =
+        ultimoAvisoLima != hoyLima
+
+    private fun pendientesCuotaVigentes(
+        pendientes: List<Operacion>,
+        ahoraMs: Long = System.currentTimeMillis(),
+    ): List<Operacion> = pendientes
+        .distinctBy { it.id }
+        .filter { ahoraMs - it.fechaHora <= MAX_EDAD_PENDIENTE_CUOTA_MS }
+        .take(com.flabs.cobrate.features.planes.PlanLogica.MAX_PENDIENTES_CUOTA_FREE)
 
     internal suspend fun cargarDeDisco(uid: String) {
         currentSessionUid = uid
@@ -150,7 +172,7 @@ object InMemoryOperationStore {
 
         val idsPendCuota = pendCuotaRaw.map { it.id }.toSet()
         val guardadas = guardadasRaw.filterNot { it.id in idsPendCuota }
-        val pendCuotaVigentes = pendCuotaRaw.filter { esDeHoyLima(it) }.distinctBy { it.id }
+        val pendCuotaVigentes = pendientesCuotaVigentes(pendCuotaRaw)
 
         val actuales = _operaciones.value
         _operaciones.value = if (actuales.isEmpty()) {
@@ -162,12 +184,16 @@ object InMemoryOperationStore {
 
         val sinRegActuales = _sinRegistrarPorCuota.value
         val idsSinReg = sinRegActuales.map { it.id }.toSet()
-        _sinRegistrarPorCuota.value = (sinRegActuales + pendCuotaVigentes.filter { it.id !in idsSinReg }).filter { esDeHoyLima(it) }
+        _sinRegistrarPorCuota.value = pendientesCuotaVigentes(
+            sinRegActuales + pendCuotaVigentes.filter { it.id !in idsSinReg }
+        )
 
         if (pendAsig.isNotEmpty()) {
             val idsAsig = _pendientesAsignacion.value.map { it.id }.toSet()
             _pendientesAsignacion.value = _pendientesAsignacion.value + pendAsig.filter { it.id !in idsAsig }
         }
+
+        if (pendCuotaRaw != pendCuotaVigentes) persistir()
     }
 
     /** Invalida explícitamente la generación de un negocio bajo su mutex. */
@@ -239,6 +265,94 @@ object InMemoryOperationStore {
         return resultado
     }
 
+    /** Inserta la cola cuando Free recupera cuota o el negocio pasa a Pro. */
+    internal suspend fun procesarPendientesPorCuota(
+        negocioId: String,
+        estadoPlan: com.flabs.cobrate.features.planes.EstadoPlan,
+        repositoryOverride: OperacionRepositoryContract? = null,
+    ) {
+        if (!mutexProcesamientoPendientesCuota.tryLock()) return
+        try {
+            procesarPendientesPorCuotaInterno(negocioId, estadoPlan, repositoryOverride)
+        } finally {
+            mutexProcesamientoPendientesCuota.unlock()
+        }
+    }
+
+    private suspend fun procesarPendientesPorCuotaInterno(
+        negocioId: String,
+        estadoPlan: com.flabs.cobrate.features.planes.EstadoPlan,
+        repositoryOverride: OperacionRepositoryContract?,
+    ) {
+        val uid = currentSessionUid ?: CuentaStore.sesionActual.value?.id ?: return
+        if (NegocioStore.buscarPorId(negocioId)?.dueñoCuentaId != uid) return
+
+        val cantidad = when (estadoPlan.plan) {
+            com.flabs.cobrate.features.planes.Plan.PRO ->
+                com.flabs.cobrate.features.planes.PlanLogica.MAX_PENDIENTES_CUOTA_FREE
+            com.flabs.cobrate.features.planes.Plan.FREE -> {
+                val limite = estadoPlan.limite ?: return
+                val restantes = (limite - estadoPlan.usadas).coerceAtLeast(0)
+                if (restantes == 0) return
+                minOf(com.flabs.cobrate.features.planes.PlanLogica.MAX_PENDIENTES_CUOTA_FREE, restantes)
+            }
+        }
+        val pendientes = mutexPendientesCuota.withLock {
+            val vigentes = pendientesCuotaVigentes(_sinRegistrarPorCuota.value)
+            if (vigentes != _sinRegistrarPorCuota.value) {
+                _sinRegistrarPorCuota.value = vigentes
+                persistir()
+            }
+            vigentes.asSequence()
+                .filter { it.negocioId == negocioId }
+                .sortedWith(compareBy<Operacion> { it.fechaHora }.thenBy { it.id })
+                .take(cantidad)
+                .toList()
+        }
+        if (pendientes.isEmpty()) return
+
+        val repo = repositoryOverride ?: repository
+        var insertadas = 0
+        for (pendiente in pendientes) {
+            if (currentSessionUid != uid || CuentaStore.sesionActual.value?.id != uid) break
+            val fechaRegistro = System.currentTimeMillis()
+            val historica = pendiente.copy(
+                trabajadorAsignadoId = null,
+                estado = EstadoOperacion.CONFIRMADA,
+                historial = listOf(CambioDeEstado(pendiente.fechaHora, EstadoOperacion.CONFIRMADA)),
+                fechaCreacion = fechaRegistro,
+                historica = true,
+            )
+            val resultado = repo.crear(historica)
+            if (resultado.isFailure) {
+                val error = resultado.exceptionOrNull()
+                if (com.flabs.cobrate.features.planes.PlanLogica.esCuotaAgotada(error?.message)) {
+                    com.flabs.cobrate.features.planes.PlanStore.marcarCuotaAgotada(negocioId)
+                }
+                LogSeguro.w(
+                    "InMemoryOperationStore",
+                    "Inserción histórica detenida; se conservan ${pendientes.size - insertadas} pendientes",
+                    error,
+                )
+                break
+            }
+
+            val creada = resultado.getOrThrow()
+            aplicarCambioRemotoRealtime(creada)
+            mutexPendientesCuota.withLock {
+                if (currentSessionUid == uid) {
+                    _sinRegistrarPorCuota.value = _sinRegistrarPorCuota.value.filterNot { it.id == pendiente.id }
+                    persistir()
+                }
+            }
+            insertadas++
+        }
+
+        if (insertadas > 0) {
+            com.flabs.cobrate.features.planes.PlanStore.registrarCobrosHistoricosInsertados(negocioId, insertadas)
+        }
+    }
+
     internal suspend fun agregar(
         operacion: Operacion,
         repositoryOverride: OperacionRepositoryContract? = null
@@ -266,20 +380,34 @@ object InMemoryOperationStore {
             }
 
             if (com.flabs.cobrate.features.planes.PlanLogica.esCuotaAgotada(error?.message)) {
-                LogSeguro.w("InMemoryOperationStore", "Cobro rechazado por cuota agregándose a sinRegistrarPorCuota")
-                com.flabs.cobrate.features.planes.PlanStore.marcarCuotaAgotada(operacion.negocioId)
-                if (esDeHoyLima(operacion)) {
-                    if (_sinRegistrarPorCuota.value.none { it.id == operacion.id }) {
-                        _sinRegistrarPorCuota.value = _sinRegistrarPorCuota.value + operacion
+                val plan = com.flabs.cobrate.features.planes.PlanStore.estadoPara(operacion.negocioId)?.plan
+                if (plan != com.flabs.cobrate.features.planes.Plan.PRO) {
+                    com.flabs.cobrate.features.planes.PlanStore.marcarCuotaAgotada(operacion.negocioId)
+                    var excedioLimite = false
+                    mutexPendientesCuota.withLock {
+                        val pendientesVigentes = pendientesCuotaVigentes(_sinRegistrarPorCuota.value)
+                        val yaEnCola = pendientesVigentes.any { it.id == operacion.id }
+                        when {
+                            yaEnCola -> Unit
+                            pendientesVigentes.size < com.flabs.cobrate.features.planes.PlanLogica.MAX_PENDIENTES_CUOTA_FREE -> {
+                                LogSeguro.w("InMemoryOperationStore", "Cobro rechazado por cuota agregado a la cola local")
+                                _sinRegistrarPorCuota.value = pendientesCuotaVigentes(pendientesVigentes + operacion)
+                                persistir()
+                            }
+                            else -> {
+                                LogSeguro.w("InMemoryOperationStore", "Cola de cuota llena; se descartó el cobro excedente")
+                                _sinRegistrarPorCuota.value = pendientesVigentes
+                                persistir()
+                                excedioLimite = true
+                            }
+                        }
+                    }
+                    if (excedioLimite) appContext?.let { ctx ->
+                        val uid = CuentaStore.sesionActual.value?.id
+                        val esPropietario = uid != null && NegocioStore.buscarPorId(operacion.negocioId)?.dueñoCuentaId == uid
+                        if (uid != null && esPropietario) verificarYNotificarLimitePendientesCuota(ctx, uid)
                     }
                 }
-                appContext?.let { ctx ->
-                    val uid = CuentaStore.sesionActual.value?.id
-                    if (uid != null && esDuenoOAdminEnNegocio(operacion.negocioId, uid)) {
-                        verificarYNotificarCuotaAgotada(ctx, uid)
-                    }
-                }
-                persistir()
                 return Result.failure(error!!)
             }
 
@@ -687,7 +815,7 @@ object InMemoryOperationStore {
     internal suspend fun persistir() {
         val uid = currentSessionUid ?: return
         val snapshot = _operaciones.value
-        val sinRegistrarCuotaFiltradas = _sinRegistrarPorCuota.value.filter { esDeHoyLima(it) }
+        val sinRegistrarCuotaFiltradas = pendientesCuotaVigentes(_sinRegistrarPorCuota.value)
         _sinRegistrarPorCuota.value = sinRegistrarCuotaFiltradas
         val pendientesAsig = _pendientesAsignacion.value
         guardarPendientesOverride?.invoke(uid, pendientesAsig, sinRegistrarCuotaFiltradas)

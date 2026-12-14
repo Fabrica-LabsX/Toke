@@ -88,6 +88,9 @@ fun VoiceSettingsScreen(
         negocios.find { it.id == negocioActivoId }
     }
     val vozNegocioActiva = negocioActivo?.vozActiva ?: true
+    val esDuenoDelNegocioActivo = negocioActivo?.dueñoCuentaId == sesionActual?.id
+    val modoVozNegocio = negocioActivo?.modoVoz ?: config.modo
+    val velocidadVozNegocio = negocioActivo?.velocidadVoz ?: config.velocidad
     val esDuenoDeAlgunNegocio = remember(sesionActual?.id, negocios) {
         val uid = sesionActual?.id
         uid != null && negocios.any { it.dueñoCuentaId == uid }
@@ -97,7 +100,7 @@ fun VoiceSettingsScreen(
     var verActivacion by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     // En Free la voz es Cauteloso aunque antes quedara guardado Básico.
-    val modoEfectivo = if (puedeBasico) config.modo else ModoVoz.CAUTELOSO
+    val modoEfectivo = if (puedeBasico) modoVozNegocio else ModoVoz.CAUTELOSO
 
     Column(
         modifier = Modifier
@@ -132,10 +135,10 @@ fun VoiceSettingsScreen(
             )
         }
 
-        TarjetaActivacion(paleta, vozNegocioActiva) { activa ->
+        TarjetaActivacion(paleta, vozNegocioActiva, habilitada = esDuenoDelNegocioActivo) { activa ->
             val negId = negocioActivo?.id ?: return@TarjetaActivacion
             scope.launch {
-                val res = NegocioStore.actualizarVozActiva(negId, activa)
+                val res = NegocioStore.actualizarConfiguracionVoz(negId, activa, modoVozNegocio, velocidadVozNegocio)
                 if (res.isFailure) {
                     FeedbackManager.showErrorMessage(res.exceptionOrNull()?.message ?: "No se pudo actualizar el aviso en voz alta")
                 }
@@ -150,15 +153,29 @@ fun VoiceSettingsScreen(
                 modifier = Modifier.padding(start = 4.dp, top = 6.dp),
             )
             ModoVoz.entries.forEach { modo ->
-                val bloqueado = modo == ModoVoz.BASICO && !puedeBasico
+                val bloqueado = (modo == ModoVoz.BASICO && !puedeBasico) || !esDuenoDelNegocioActivo
                 TarjetaModo(paleta, modo, elegido = modoEfectivo == modo, bloqueado = bloqueado) {
-                    if (bloqueado) verActivacion = true else
-                    ConfiguracionDeVozStore.actualizar { it.copy(modo = modo) }
+                    if (modo == ModoVoz.BASICO && !puedeBasico) {
+                        verActivacion = true
+                    } else if (esDuenoDelNegocioActivo) {
+                        val negId = negocioActivo?.id ?: return@TarjetaModo
+                        ConfiguracionDeVozStore.actualizar { it.copy(modo = modo) }
+                        scope.launch {
+                            val res = NegocioStore.actualizarConfiguracionVoz(negId, vozNegocioActiva, modo, velocidadVozNegocio)
+                            if (res.isFailure) FeedbackManager.showErrorMessage(res.exceptionOrNull()?.message ?: "No se pudo sincronizar el modo de voz")
+                        }
+                    }
                 }
             }
 
-            TarjetaVelocidad(paleta, config.velocidad) { v ->
-                ConfiguracionDeVozStore.actualizar { it.copy(velocidad = ConfiguracionDeVoz.velocidadNormalizada(v)) }
+            TarjetaVelocidad(paleta, velocidadVozNegocio, habilitada = esDuenoDelNegocioActivo) { v ->
+                val velocidad = ConfiguracionDeVoz.velocidadNormalizada(v)
+                val negId = negocioActivo?.id ?: return@TarjetaVelocidad
+                ConfiguracionDeVozStore.actualizar { it.copy(velocidad = velocidad) }
+                scope.launch {
+                    val res = NegocioStore.actualizarConfiguracionVoz(negId, vozNegocioActiva, modoVozNegocio, velocidad)
+                    if (res.isFailure) FeedbackManager.showErrorMessage(res.exceptionOrNull()?.message ?: "No se pudo sincronizar la velocidad de voz")
+                }
             }
 
             BotonAcceso(
@@ -181,12 +198,13 @@ fun VoiceSettingsScreen(
 }
 
 @Composable
-private fun TarjetaActivacion(paleta: TokePaleta, activada: Boolean, onCambia: (Boolean) -> Unit) {
+private fun TarjetaActivacion(paleta: TokePaleta, activada: Boolean, habilitada: Boolean = true, onCambia: (Boolean) -> Unit) {
     TarjetaInterruptorVoz(
         paleta = paleta,
         titulo = "Avisar en voz alta",
         descripcion = "Cuando tu negocio reciba un cobro, Toke lo anunciará en voz alta en los dispositivos del equipo.",
         activado = activada,
+        habilitado = habilitada,
         onCambia = onCambia,
     )
 }
@@ -197,10 +215,11 @@ private fun TarjetaInterruptorVoz(
     titulo: String,
     descripcion: String,
     activado: Boolean,
+    habilitado: Boolean = true,
     onCambia: (Boolean) -> Unit,
 ) {
     Surface(
-        onClick = { onCambia(!activado) },
+        onClick = { if (habilitado) onCambia(!activado) },
         shape = RoundedCornerShape(20.dp),
         color = paleta.tarjeta,
         border = BorderStroke(1.dp, paleta.borde),
@@ -222,6 +241,7 @@ private fun TarjetaInterruptorVoz(
             Spacer(modifier = Modifier.width(12.dp))
             Switch(
                 checked = activado,
+                enabled = habilitado,
                 onCheckedChange = onCambia,
                 colors = SwitchDefaults.colors(
                     checkedTrackColor = paleta.verde,
@@ -269,7 +289,7 @@ private fun TarjetaModo(paleta: TokePaleta, modo: ModoVoz, elegido: Boolean, blo
 }
 
 @Composable
-private fun TarjetaVelocidad(paleta: TokePaleta, velocidad: Float, onCambia: (Float) -> Unit) {
+private fun TarjetaVelocidad(paleta: TokePaleta, velocidad: Float, habilitada: Boolean = true, onCambia: (Float) -> Unit) {
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = paleta.tarjeta,
@@ -293,6 +313,7 @@ private fun TarjetaVelocidad(paleta: TokePaleta, velocidad: Float, onCambia: (Fl
             Slider(
                 value = velocidad,
                 onValueChange = onCambia,
+                enabled = habilitada,
                 valueRange = 0.5f..2.0f,
                 steps = 5,
                 colors = SliderDefaults.colors(

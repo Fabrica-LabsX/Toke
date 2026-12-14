@@ -14,8 +14,7 @@ import java.util.Locale
  *
  * Dos modos:
  * - CAUTELOSO: "Pago confirmado." No menciona billetera, quién pagó ni monto.
- * - BASICO: dicta todo lo que se sabe, p. ej. "Pago confirmado en Yape de Ana, 25.50 soles."
- *   Si no se conoce quién pagó, esa parte se omite.
+ * - BASICO: dicta el pagador, monto y negocio. Si no se conoce el pagador, usa una frase impersonal.
  */
 object VoicePhraseBuilder {
 
@@ -24,18 +23,22 @@ object VoicePhraseBuilder {
      * @param monto monto del pago en soles.
      * @param cliente quién pagó, si se sabe (el modelo de operaciones todavía no lo guarda).
      * @param billetera billetera o banco por el que llegó el pago, si se sabe.
+     * @param negocio nombre del negocio que recibió el pago.
      */
     fun construirFrase(
         config: ConfiguracionDeVoz,
         monto: Double,
         cliente: String? = null,
-        billetera: String? = null
+        billetera: String? = null,
+        negocio: String? = null,
     ): String = when (config.modo) {
         ModoVoz.CAUTELOSO -> "Pago confirmado."
         ModoVoz.BASICO -> {
-            val donde = billetera?.takeIf { it.isNotBlank() }?.trim()?.let { " en $it" } ?: ""
-            val quien = cliente?.takeIf { it.isNotBlank() }?.trim()?.let { " de $it" } ?: ""
-            "Pago confirmado$donde$quien, ${formatearMonto(monto)} soles."
+            val quien = cliente?.takeIf { it.isNotBlank() }?.trim()
+            val verbo = if (billetera.equals("Yape", ignoreCase = true)) "yapeado" else "pagado"
+            val inicio = quien?.let { "$it te ha $verbo" } ?: "Te han $verbo"
+            val nombreNegocio = negocio?.takeIf { it.isNotBlank() }?.trim() ?: "tu negocio"
+            "$inicio ${formatearMonto(monto)} soles, $nombreNegocio"
         }
     }
 

@@ -407,6 +407,7 @@ private fun Operacion.aDto(ownerId: String?, estadoSincronizacion: EstadoSincron
     notifSnapshotTitulo = notifSnapshotTitulo,
     notifSnapshotTexto = notifSnapshotTexto,
     notifSnapshotApp = notifSnapshotApp,
+    historica = historica,
     ownerId = ownerId,
     estadoSincronizacion = estadoSincronizacion.name
 )
@@ -437,7 +438,8 @@ private fun OperacionLocalDto.aModeloConElementoPendiente(): ElementoPendiente? 
         fechaCreacion = fechaCreacion,
         notifSnapshotTitulo = notifSnapshotTitulo,
         notifSnapshotTexto = notifSnapshotTexto,
-        notifSnapshotApp = notifSnapshotApp
+        notifSnapshotApp = notifSnapshotApp,
+        historica = historica,
     )
     val estadoSinc = runCatching { EstadoSincronizacion.valueOf(estadoSincronizacion) }
         .getOrDefault(EstadoSincronizacion.ESPERANDO_RED)

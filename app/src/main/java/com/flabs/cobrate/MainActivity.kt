@@ -53,7 +53,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -103,6 +106,7 @@ import com.flabs.cobrate.core.data.OperacionPendienteStore
 import com.flabs.cobrate.core.data.RealtimeSyncManager
 import com.flabs.cobrate.core.data.RelacionCuentaNegocioRepository
 import com.flabs.cobrate.core.logic.AccesoNegocio
+import com.flabs.cobrate.core.logic.AndroidNotifier
 import com.flabs.cobrate.core.logic.FeedbackManager
 import com.flabs.cobrate.core.logic.LogSeguro
 import com.flabs.cobrate.core.logic.NetworkMonitor
@@ -146,6 +150,14 @@ import com.flabs.cobrate.ui.theme.CobrateTheme
 import com.flabs.cobrate.ui.theme.ThemeMode
 import kotlinx.coroutines.delay
 
+private object NotificacionOperacionPendiente {
+    val id = MutableStateFlow<String?>(null)
+
+    fun solicitar(idOperacion: String?) {
+        id.value = idOperacion?.takeIf { it.isNotBlank() }
+    }
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -158,6 +170,7 @@ class MainActivity : ComponentActivity() {
         }
 
         super.onCreate(savedInstanceState)
+        NotificacionOperacionPendiente.solicitar(intent?.getStringExtra(AndroidNotifier.EXTRA_OPERACION_ID))
 
         // Inicialización del monitor de red (CAPA TAREA E-1)
         NetworkMonitor.init(applicationContext)
@@ -290,11 +303,20 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        NotificacionOperacionPendiente.solicitar(intent.getStringExtra(AndroidNotifier.EXTRA_OPERACION_ID))
+    }
 }
 
 @Composable
 fun CobrateApp() {
     val navController = rememberNavController()
+    val onSeleccionarOperacion: (String) -> Unit = remember(navController) {
+        { id -> navController.irADetalle("${Routes.DETALLE_OPERACION}/$id") }
+    }
     val authViewModel: AuthViewModel = viewModel()
     val negocioViewModel: NegocioViewModel = viewModel()
     val workerViewModel: WorkerViewModel = viewModel()
@@ -302,6 +324,24 @@ fun CobrateApp() {
 
     val sesionActual by CuentaStore.sesionActual.collectAsState()
     val estaInicializando by SupabaseAuthBridge.estaInicializando.collectAsState()
+    val operacionDesdeNotificacion by NotificacionOperacionPendiente.id.collectAsState()
+
+    LaunchedEffect(operacionDesdeNotificacion) {
+        val operacionId = operacionDesdeNotificacion ?: return@LaunchedEffect
+        snapshotFlow { sesionActual?.id to estaInicializando }
+            .first { (uid, inicializando) -> uid != null && !inicializando }
+
+        if (InMemoryOperationStore.operaciones.value.none { it.id == operacionId }) {
+            runCatching { InMemoryOperationStore.refrescarUna(operacionId) }
+        }
+
+        NotificacionOperacionPendiente.solicitar(null)
+        if (InMemoryOperationStore.operaciones.value.any { it.id == operacionId }) {
+            onSeleccionarOperacion(operacionId)
+        } else {
+            navController.irAPestana(Routes.INICIO)
+        }
+    }
 
     // Sesión única: al abrir sesión en este celular se comprueba que la cuenta no esté abierta en otro.
     LaunchedEffect(sesionActual?.id) {
@@ -481,6 +521,7 @@ fun CobrateApp() {
     val lifecycleOwner = LocalLifecycleOwner.current
     val scopeLifecycle = rememberCoroutineScope()
     DisposableEffect(lifecycleOwner) {
+        var refrescoPlanJob: kotlinx.coroutines.Job? = null
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 val appContext = context.applicationContext
@@ -503,11 +544,19 @@ fun CobrateApp() {
                     LogSeguro.d("MainActivity", "[ON_RESUME] Omitido por TOKE apagado o sin sesión.")
                 }
 
-                // El plan puede haber cambiado desde Supabase (activación manual): se respeta TTL de caché.
+                // El plan puede haber cambiado desde Supabase mientras la app estuvo en segundo plano.
                 if (uid != null) {
                     scopeLifecycle.launch { com.flabs.cobrate.core.data.SesionUnicaStore.verificar(forzar = false) }
-                    scopeLifecycle.launch {
-                        com.flabs.cobrate.features.planes.PlanStore.refrescar(NegocioStore.negocioActivoId.value, forzar = false)
+                    refrescoPlanJob?.cancel()
+                    refrescoPlanJob = scopeLifecycle.launch {
+                        // Refresca al volver a la app y mientras permanece abierta para que una promoción
+                        // global llegue sin esperar el TTL de caché ni un nuevo cobro.
+                        while (true) {
+                            NegocioStore.negocioActivoId.value?.let { id ->
+                                com.flabs.cobrate.features.planes.PlanStore.refrescar(id, forzar = true)
+                            }
+                            delay(30_000L)
+                        }
                     }
                 }
 
@@ -523,10 +572,14 @@ fun CobrateApp() {
                         appContext.stopService(Intent(appContext, TokeOperandoService::class.java))
                     }
                 }
+            } else if (event == Lifecycle.Event.ON_PAUSE) {
+                refrescoPlanJob?.cancel()
+                refrescoPlanJob = null
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            refrescoPlanJob?.cancel()
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
@@ -730,7 +783,8 @@ fun CobrateApp() {
                     navController = navController,
                     onSalirDelNegocio = { mostrarConfirmarSalir = true },
                     onRefrescarTab = { onRefrescarTab(Routes.INICIO) },
-                    onAbrirMas = { mostrarMas = true }
+                    onAbrirMas = { mostrarMas = true },
+                    onSeleccionarOperacion = onSeleccionarOperacion
                 )
             }
 
@@ -824,7 +878,7 @@ fun CobrateApp() {
                 OwnerHistoryScreen(
                     businessViewModel = businessViewModel,
                     onRefrescarTab = { onRefrescarTab(Routes.HISTORIAL_DUENO) },
-                    onSeleccionarOperacion = { id -> navController.irADetalle("${Routes.DETALLE_OPERACION}/$id") }
+                    onSeleccionarOperacion = onSeleccionarOperacion
                 )
             }
 
@@ -1228,7 +1282,8 @@ private fun InicioScreen(
     navController: NavController,
     onSalirDelNegocio: () -> Unit = {},
     onRefrescarTab: (() -> Unit)? = null,
-    onAbrirMas: () -> Unit = {}
+    onAbrirMas: () -> Unit = {},
+    onSeleccionarOperacion: (String) -> Unit
 ) {
     val misNegocios by negocioViewModel.misNegocios.collectAsState()
     val seleccionadoId by negocioViewModel.negocioSeleccionadoId.collectAsState()
@@ -1272,7 +1327,7 @@ private fun InicioScreen(
         },
         onSalirDelNegocio = onSalirDelNegocio,
         onRefrescarTab = onRefrescarTab,
-        onSeleccionarOperacion = { id -> navController.irADetalle("${Routes.DETALLE_OPERACION}/$id") },
+        onSeleccionarOperacion = onSeleccionarOperacion,
         onAbrirPermisos = { navController.irADetalle(Routes.PERMISOS_DUENO) },
         onMisNegocios = { navController.irADetalle(Routes.MIS_NEGOCIOS) },
         onAbrirMas = onAbrirMas,

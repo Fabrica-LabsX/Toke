@@ -13,6 +13,7 @@ import com.flabs.cobrate.core.logic.LogSeguro
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -26,6 +27,20 @@ class TokeActionReceiver : BroadcastReceiver() {
         LogSeguro.d(TAG, "Acción recibida: $action")
 
         when (action) {
+            Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        withTimeoutOrNull(5000L) {
+                            TokeNotificationListenerService.checkUpdateAndRecoverListener(context.applicationContext)
+                            // Mantiene vivo el proceso hasta que termine el rebind de respaldo.
+                            delay(4000L)
+                        }
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
             ACTION_APAGAR_SERVICIOS -> {
                 LogSeguro.d(TAG, "Apagando todos los servicios de TOKE")
                 val pendingResult = goAsync()

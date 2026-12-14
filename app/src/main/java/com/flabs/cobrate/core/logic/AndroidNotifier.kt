@@ -69,7 +69,8 @@ object AndroidNotifier {
         declararCanales(appContext)
 
         val intent = Intent(appContext, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_OPERACION_ID, operacionId)
         }
         val notifId = notifIdParaOperacion(operacionId)
         val pendingIntent = PendingIntent.getActivity(
@@ -218,6 +219,7 @@ object AndroidNotifier {
     }
 
     const val NOTIF_ID_AVISO_SIMPLE = 7000
+    const val EXTRA_OPERACION_ID = "toke.operacion_id"
 
     /**
      * Muestra una notificación simple de evento con prioridad alta (CAPA 53).

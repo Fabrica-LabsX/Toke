@@ -27,6 +27,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             tools:ignore="LockedOrientationActivity">
@@ -68,6 +69,7 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="com.flabs.cobrate.ACTION_APAGAR_SERVICIOS" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 

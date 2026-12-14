@@ -21,7 +21,9 @@ data class Negocio(
     // Color de marca de la empresa (formato Hex #RRGGBB).
     val colorMarca: String? = null,
     // Si el dueño habilitó "Avisar en voz alta" para los cobros que reciba el negocio.
-    val vozActiva: Boolean = true
+    val vozActiva: Boolean = true,
+    val modoVoz: ModoVoz = ModoVoz.CAUTELOSO,
+    val velocidadVoz: Float = 1.0f,
 )
 
 /** Rubro general del negocio; su icono es el icono del negocio. MARISQUERIA se conserva solo para negocios antiguos (se ve como Restaurante). */

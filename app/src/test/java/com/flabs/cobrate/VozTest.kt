@@ -25,14 +25,31 @@ class VozTest {
     @Test
     fun basicoDictaBilleteraQuienPagoYMonto() {
         assertEquals(
-            "Pago confirmado en Yape de Ana, 25.5 soles.",
-            VoicePhraseBuilder.construirFrase(basico, 25.5, cliente = "Ana", billetera = "Yape"),
+            "Ana te ha yapeado 25.5 soles, Mercado Central",
+            VoicePhraseBuilder.construirFrase(basico, 25.5, cliente = "Ana", billetera = "Yape", negocio = "Mercado Central"),
         )
         assertEquals(
-            "Pago confirmado en Plin, 25 soles.",
-            VoicePhraseBuilder.construirFrase(basico, 25.0, billetera = "Plin"),
+            "Te han pagado 25 soles, Negocio Uno",
+            VoicePhraseBuilder.construirFrase(basico, 25.0, billetera = "Plin", negocio = "Negocio Uno"),
         )
-        assertEquals("Pago confirmado, 10 soles.", VoicePhraseBuilder.construirFrase(basico, 10.0))
+        assertEquals(
+            "Te han yapeado 10 soles, tu negocio",
+            VoicePhraseBuilder.construirFrase(basico, 10.0, billetera = "Yape"),
+        )
+    }
+
+    @Test
+    fun conservaPagadorCensuradoEnVozBasica() {
+        assertEquals(
+            "Juan P* te ha yapeado 25.55 soles, Mercado Central",
+            VoicePhraseBuilder.construirFrase(
+                basico,
+                25.55,
+                cliente = "Juan P*",
+                billetera = "Yape",
+                negocio = "Mercado Central",
+            ),
+        )
     }
 
     @Test

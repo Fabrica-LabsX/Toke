@@ -370,7 +370,8 @@ internal open class OperacionRepository(
             "notif_snapshot_titulo",
             "notif_snapshot_texto",
             "notif_snapshot_app",
-            "cambio_secuencia"
+            "cambio_secuencia",
+            "historica"
         )
         private val COLUMNAS_CAMBIO_ESTADO = Columns.list("operacion_id", "estado", "timestamp")
     }
@@ -521,8 +522,9 @@ internal open class OperacionRepository(
     override suspend fun obtenerAbiertas(negocioId: String): Result<List<Operacion>> = runCatching {
         ejecutarConSesion("operaciones/obtenerAbiertas") {
             val todasAbiertas = mutableListOf<OperacionDto>()
-            var offset = 0
             val limit = 500
+            var ultimoFechaHora: Long? = null
+            var ultimoId: String? = null
             var continuar = true
 
             while (continuar) {
@@ -531,18 +533,31 @@ internal open class OperacionRepository(
                         filter {
                             eq("negocio_id", negocioId)
                             isIn("estado", listOf(EstadoOperacion.SIN_ASIGNAR, EstadoOperacion.ASIGNADA))
+                            val fechaCursor = ultimoFechaHora
+                            val idCursor = ultimoId
+                            if (fechaCursor != null && idCursor != null) {
+                                or {
+                                    lt("fecha_hora", fechaCursor)
+                                    and {
+                                        eq("fecha_hora", fechaCursor)
+                                        lt("id", idCursor)
+                                    }
+                                }
+                            }
                         }
                         order("fecha_hora", Order.DESCENDING)
                         order("id", Order.DESCENDING)
-                        range(offset.toLong(), (offset + limit - 1).toLong())
+                        limit(limit.toLong())
                     }
                     .decodeList<OperacionDto>()
 
                 todasAbiertas.addAll(pagina)
-                if (pagina.size < limit) {
+                val ultimaFila = pagina.lastOrNull()
+                if (pagina.size < limit || ultimaFila == null) {
                     continuar = false
                 } else {
-                    offset += limit
+                    ultimoFechaHora = ultimaFila.fechaHora
+                    ultimoId = ultimaFila.id
                 }
             }
 
@@ -628,7 +643,8 @@ internal open class OperacionRepository(
         @SerialName("notif_snapshot_titulo") val notifSnapshotTitulo: String? = null,
         @SerialName("notif_snapshot_texto") val notifSnapshotTexto: String? = null,
         @SerialName("notif_snapshot_app") val notifSnapshotApp: String? = null,
-        @SerialName("cambio_secuencia") val cambioSecuencia: Long? = null
+        @SerialName("cambio_secuencia") val cambioSecuencia: Long? = null,
+        @SerialName("historica") val historica: Boolean = false,
     )
 
     @Serializable
@@ -671,7 +687,8 @@ internal fun Operacion.toDto(fechaCreacion: Long? = null) = OperacionRepository.
     notifSnapshotTitulo = notifSnapshotTitulo ?: pagador,
     notifSnapshotTexto = notifSnapshotTexto,
     notifSnapshotApp = notifSnapshotApp,
-    cambioSecuencia = cambioSecuencia
+    cambioSecuencia = cambioSecuencia,
+    historica = historica,
 )
 
 private fun CambioDeEstado.toDto(operacionId: String) = OperacionRepository.CambioDeEstadoDto(
@@ -703,7 +720,8 @@ private fun OperacionRepository.OperacionDto.toDomain(historial: List<OperacionR
     notifSnapshotTitulo = notifSnapshotTitulo,
     notifSnapshotTexto = notifSnapshotTexto,
     notifSnapshotApp = notifSnapshotApp,
-    cambioSecuencia = cambioSecuencia
+    cambioSecuencia = cambioSecuencia,
+    historica = historica,
 )
 
 private fun OperacionRepository.CambioDeEstadoDto.toDomain() = CambioDeEstado(

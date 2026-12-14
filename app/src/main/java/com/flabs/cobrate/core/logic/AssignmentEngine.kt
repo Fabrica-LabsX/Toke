@@ -28,7 +28,7 @@ object AssignmentEngine {
         operacion: Operacion,
         trabajadoresActivos: List<RelacionCuentaNegocio>
     ): Operacion {
-        if (trabajadoresActivos.size != 1) {
+        if (operacion.estado == EstadoOperacion.CONFIRMADA || trabajadoresActivos.size != 1) {
             return operacion
         }
 

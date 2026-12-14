@@ -118,6 +118,78 @@ class FiltroOperacionesTest {
     }
 
     @Test
+    fun busquedaPorNombreIgnoraTildesYElAsteriscoDeCensura() {
+        val conTilde = op("jose", 200, monto = 18.0).copy(pagador = "José Álvarez")
+        val censurado = op("juan", 201, monto = 19.0).copy(pagador = "Juan P*")
+
+        assertEquals(
+            listOf("jose"),
+            FiltroOperaciones.aplicar(listOf(conTilde, censurado), FiltrosOperaciones(texto = "jose alvarez"), ahora).map { it.id },
+        )
+        assertEquals(
+            listOf("juan"),
+            FiltroOperaciones.aplicar(listOf(conTilde, censurado), FiltrosOperaciones(texto = "juan p"), ahora).map { it.id },
+        )
+        val desdeSnapshot = censurado.copy(
+            id = "snapshot",
+            pagador = null,
+            notifSnapshotTitulo = "Confirmación de pago",
+            notifSnapshotTexto = "Yape! Juan P* te envió un pago por S/ 19.00",
+        )
+        assertEquals(
+            listOf("snapshot"),
+            FiltroOperaciones.aplicar(listOf(desdeSnapshot), FiltrosOperaciones(texto = "juan p"), ahora).map { it.id },
+        )
+    }
+
+    @Test
+    fun busquedaPuedeUsarElNombreDelAutorResueltoPorElContenedor() {
+        val asignada = op("autor-1", 5, estado = EstadoOperacion.ASIGNADA).copy(trabajadorAsignadoId = "uid")
+        val resultado = FiltroOperaciones.aplicar(
+            operaciones = listOf(asignada),
+            filtros = FiltrosOperaciones(texto = "maría lopez"),
+            ahora = ahora,
+            nombreAutor = { "María López" },
+        )
+
+        assertEquals(listOf("autor-1"), resultado.map { it.id })
+    }
+
+    @Test
+    fun busquedaPorMontoAceptaComaPrefijoYDecimalesOpcionales() {
+        val pago = op("monto", 5, monto = 25.5)
+        listOf("25", "25.5", "25,50", "S/ 25,50").forEach { consulta ->
+            assertEquals(consulta, listOf("monto"), FiltroOperaciones.aplicar(
+                listOf(pago), FiltrosOperaciones(texto = consulta), ahora,
+            ).map { it.id })
+        }
+    }
+
+    @Test
+    fun busquedaDeTextoIgnoraElRangoPeroConservaLosFiltrosDePestanaYBilletera() {
+        val ayer = op("yape-ayer", 2_000, TipoMetodoCobro.YAPE, monto = 22.0)
+        val hoy = op("plin-hoy", 5, TipoMetodoCobro.PLIN, monto = 22.0)
+        val busqueda = FiltrosOperaciones(
+            texto = "22",
+            rango = RangoTiempo.HOY,
+            billetera = FiltroBilletera.YAPE,
+        )
+
+        assertEquals(
+            listOf("yape-ayer"),
+            FiltroOperaciones.aplicar(listOf(ayer, hoy), busqueda, ahora).map { it.id },
+        )
+        assertEquals(
+            emptyList<String>(),
+            FiltroOperaciones.aplicar(
+                listOf(ayer, hoy),
+                busqueda.copy(pestana = PestanaOperaciones.PENDIENTES),
+                ahora,
+            ).map { it.id },
+        )
+    }
+
+    @Test
     fun contarPendientesCuentaSoloSinAsignar() {
         assertEquals(2, FiltroOperaciones.contarPendientes(operaciones))
     }

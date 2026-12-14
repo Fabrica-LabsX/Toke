@@ -39,6 +39,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.doubleOrNull
@@ -470,7 +471,7 @@ internal object RealtimeSyncManager {
                         InMemoryOperationStore.operaciones.value.find { it.id == id }
                     }
                     // CAPA 65 (P2): solo INSERT en vivo por Realtime (o push FCM) dispara notificación y voz.
-                    if (action is PostgresAction.Insert && opParaNotificar != null) {
+                    if (action is PostgresAction.Insert && opParaNotificar != null && !opParaNotificar.historica) {
                         com.flabs.cobrate.core.logic.RegistroAvisos.asegurarCargado(context)
                         val resNotif = OperationNotifier.notificar(context, opParaNotificar, esEventoEnVivo = true)
                         if (resNotif.categoria == com.flabs.cobrate.core.logic.CategoriaResultadoNotificacion.FALLO_REINTENTABLE) {
@@ -535,6 +536,7 @@ internal object RealtimeSyncManager {
             ?: baseLocal?.pagador
         val fechaCreacion = record["fecha_creacion"]?.jsonPrimitive?.longOrNull ?: baseLocal?.fechaCreacion
         val cambioSecuencia = record["cambio_secuencia"]?.jsonPrimitive?.longOrNull ?: baseLocal?.cambioSecuencia
+        val historica = record["historica"]?.jsonPrimitive?.booleanOrNull ?: baseLocal?.historica ?: false
         val historial = baseLocal?.historial ?: listOf(CambioDeEstado(fechaHora, estado))
 
         return Operacion(
@@ -554,6 +556,7 @@ internal object RealtimeSyncManager {
             notifSnapshotTexto = snapshotTexto,
             notifSnapshotApp = snapshotApp,
             cambioSecuencia = cambioSecuencia,
+            historica = historica,
         )
     }
 

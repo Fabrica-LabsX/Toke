@@ -62,6 +62,7 @@ data class OperacionLocalDto(
     val notifSnapshotTitulo: String? = null,
     val notifSnapshotTexto: String? = null,
     val notifSnapshotApp: String? = null,
+    val historica: Boolean = false,
     val ownerId: String? = null, // Solo usado por OperacionPendienteStore
     val estadoSincronizacion: String = "ESPERANDO_RED" // Usado por OperacionPendienteStore
 )

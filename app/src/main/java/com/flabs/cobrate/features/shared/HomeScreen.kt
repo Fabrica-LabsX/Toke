@@ -1015,13 +1015,13 @@ private fun ResumenCard(
             if (cuota != null) {
                 Spacer(modifier = Modifier.height(8.dp))
                 com.flabs.cobrate.features.planes.CuotaBarra(tokePaleta(), cuota)
-                if (!esTrabajador && cuota.nivel == com.flabs.cobrate.features.planes.NivelCuota.AGOTADA && sinRegistrarPorCuota.isNotEmpty()) {
+                if (!esTrabajador && sinRegistrarPorCuota.isNotEmpty()) {
                     val cantidadSinReg = sinRegistrarPorCuota.size
                     val totalSinReg = sinRegistrarPorCuota.sumOf { it.monto }
                     val textoSinReg = if (cantidadSinReg == 1) {
-                        "1 pago sin registrar por cuota · S/ ${String.format(Locale.US, "%.2f", totalSinReg)}"
+                        "1 pago pendiente por cuota · S/ ${String.format(Locale.US, "%.2f", totalSinReg)}"
                     } else {
-                        "$cantidadSinReg pagos sin registrar por cuota · S/ ${String.format(Locale.US, "%.2f", totalSinReg)}"
+                        "$cantidadSinReg pagos pendientes por cuota · S/ ${String.format(Locale.US, "%.2f", totalSinReg)}"
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
@@ -1031,7 +1031,16 @@ private fun ResumenCard(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.sp,
                         ),
-                        color = com.flabs.cobrate.features.planes.colorDeCuota(tokePaleta(), com.flabs.cobrate.features.planes.NivelCuota.AGOTADA),
+                        color = com.flabs.cobrate.features.planes.colorDeCuota(tokePaleta(), cuota.nivel),
+                    )
+                    Text(
+                        text = "Se registrarán cuando haya cuota disponible",
+                        style = androidx.compose.ui.text.TextStyle(
+                            fontFamily = PlusJakartaSans,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 12.sp,
+                        ),
+                        color = homeColors().TextoSecundario,
                     )
                 }
                 Spacer(modifier = Modifier.height(2.dp))

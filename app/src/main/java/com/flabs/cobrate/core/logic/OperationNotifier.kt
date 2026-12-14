@@ -35,6 +35,7 @@ enum class ResultadoNotificacion {
     NO_DESTINATARIO,
     ESTADO_NO_NOTIFICABLE,
     OPERACION_ANTIGUA,
+    OPERACION_HISTORICA,
     CARGA_NO_VIVA,
     SIN_PERMISO_NOTIFICACIONES,
     CANAL_SILENCIADO,
@@ -52,6 +53,7 @@ val ResultadoNotificacion.categoria: CategoriaResultadoNotificacion
         ResultadoNotificacion.NO_DESTINATARIO,
         ResultadoNotificacion.ESTADO_NO_NOTIFICABLE,
         ResultadoNotificacion.OPERACION_ANTIGUA,
+        ResultadoNotificacion.OPERACION_HISTORICA,
         ResultadoNotificacion.CARGA_NO_VIVA,
         ResultadoNotificacion.SIN_PERMISO_NOTIFICACIONES,
         ResultadoNotificacion.CANAL_SILENCIADO -> CategoriaResultadoNotificacion.OMITIDA_INTENCIONALMENTE
@@ -91,10 +93,19 @@ object OperationNotifier {
         operacion: Operacion,
         accion: AccionAvisoCobro,
         negocioVozActiva: Boolean = true,
+        nombreNegocio: String? = null,
+        modoVozNegocio: ModoVoz? = null,
+        velocidadVozNegocio: Float? = null,
     ): PlanVozCobro? {
         if (accion == AccionAvisoCobro.OMITIR) return null
-        val configEfectiva = if (PlanLogica.puedeVozBasica(plan)) configGuardada
+        val configEfectivaBase = if (PlanLogica.puedeVozBasica(plan)) configGuardada
         else configGuardada.copy(modo = ModoVoz.CAUTELOSO)
+        val configEfectiva = if (accion == AccionAvisoCobro.NOTIFICACION_Y_VOZ_COLABORADOR) {
+            configEfectivaBase.copy(
+                modo = modoVozNegocio ?: configEfectivaBase.modo,
+                velocidad = velocidadVozNegocio ?: configEfectivaBase.velocidad,
+            )
+        } else configEfectivaBase
         val publicarNotificacion = accion == AccionAvisoCobro.NOTIFICACION_Y_VOZ_COLABORADOR
         val hablar = when (accion) {
             AccionAvisoCobro.SOLO_VOZ_DUENO -> configGuardada.escucharMisCobros
@@ -114,6 +125,7 @@ object OperationNotifier {
                 monto = operacion.monto,
                 cliente = cliente,
                 billetera = billetera,
+                negocio = nombreNegocio,
             )
         } else null
         return PlanVozCobro(
@@ -137,6 +149,7 @@ object OperationNotifier {
         detectadoEnEsteDispositivo: Boolean = false,
         propietarioReserva: String? = null,
     ): ResultadoNotificacion {
+        if (operacion.historica) return ResultadoNotificacion.OPERACION_HISTORICA
         RegistroAvisos.init(context)
         return notificarInterno(
             operacion = operacion,
@@ -173,6 +186,7 @@ object OperationNotifier {
         ahoraMs: Long = System.currentTimeMillis(),
         detectadoEnEsteDispositivo: Boolean = false,
         propietarioReserva: String? = null,
+        nombreNegocio: String? = NegocioStore.buscarPorId(operacion.negocioId)?.nombre,
         permisoConcedido: () -> Boolean,
         estadoCanal: () -> AndroidNotifier.EstadoCanalCobros,
         asignacionHabilitadaFn: (negocioId: String, trabajadoresLocalesActivos: Int) -> Boolean = { _, locales ->
@@ -187,6 +201,8 @@ object OperationNotifier {
         hablarFn: (frase: String, velocidad: Float) -> Unit = { _, _ -> },
     ): ResultadoNotificacion {
         val opTag = operacion.id.take(8)
+
+        if (operacion.historica) return ResultadoNotificacion.OPERACION_HISTORICA
 
         if (!esEventoEnVivo) {
             LogSeguro.d(TAG, "Notificación omitida ($opTag): carga inicial/sincronización, no evento en vivo")
@@ -297,7 +313,8 @@ object OperationNotifier {
                 val contenido = NotificacionesInternas.notificacionCobro(
                     operacion = operacion,
                     modoCauteloso = modoCauteloso,
-                    asignacionHabilitada = asignacionHabilitada
+                    asignacionHabilitada = asignacionHabilitada,
+                    nombreNegocio = nombreNegocio,
                 )
 
                 try {
@@ -320,7 +337,16 @@ object OperationNotifier {
             resultadoTerminal = true
 
             // Voz y Vibración (CAPA 14+ / CAPA 66 P3 / CAPA 75 P12)
-            val planVoz = prepararPlanVoz(configGuardada, planNegocio, operacion, accion, negocioVozActiva)
+            val planVoz = prepararPlanVoz(
+                configGuardada,
+                planNegocio,
+                operacion,
+                accion,
+                negocioVozActiva,
+                nombreNegocio,
+                negocioOperacion?.modoVoz,
+                negocioOperacion?.velocidadVoz,
+            )
             if (planVoz != null) {
                 if (planVoz.vibrar) {
                     runCatching { vibrarFn() }

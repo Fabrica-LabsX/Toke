@@ -53,26 +53,36 @@ fun OperacionPendienteFila(
                 detalle = "${nombreMetodo(operacion.metodoPago)} · ${tiempoRelativo(operacion.fechaHora)}",
                 modifier = Modifier.weight(1f),
             )
-            Column(horizontalAlignment = Alignment.End) {
-                MontoTexto(paleta = paleta, operacion = operacion)
-                Spacer(modifier = Modifier.height(6.dp))
-                Surface(
-                    onClick = onAsignar,
-                    shape = RoundedCornerShape(9999.dp),
-                    color = paleta.ambar,
-                ) {
-                    Text(
-                        text = "Asignar Cobro",
-                        style = TextStyle(
-                            fontFamily = PlusJakartaSans,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                        ),
-                        color = paleta.ambarTexto,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                    )
-                }
+            MontoTexto(paleta = paleta, operacion = operacion)
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                painter = painterResource(id = TokeIcons.ChevronDerecha),
+                contentDescription = null,
+                tint = paleta.textoSecundario,
+                modifier = Modifier.size(14.dp),
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            Surface(
+                onClick = onAsignar,
+                shape = RoundedCornerShape(9999.dp),
+                color = paleta.ambar,
+            ) {
+                Text(
+                    text = "Asignar Cobro",
+                    style = TextStyle(
+                        fontFamily = PlusJakartaSans,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                    ),
+                    color = paleta.ambarTexto,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                )
             }
         }
     }

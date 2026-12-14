@@ -14,6 +14,7 @@ enum class Plan { FREE, PRO }
 data class EstadoPlanDto(
     @SerialName("plan") val plan: String = "FREE",
     @SerialName("pro_hasta") val proHasta: Long? = null,
+    @SerialName("es_pro_promocional") val esProPromocional: Boolean = false,
     @SerialName("limite") val limite: Int? = null,
     @SerialName("usadas") val usadas: Int = 0,
     @SerialName("max_colaboradores") val maxColaboradores: Int? = null,
@@ -27,6 +28,7 @@ data class EstadoPlan(
     val usadas: Int,
     val maxColaboradores: Int?,
     val trabajadoresActivos: Int? = null,
+    val esProPromocional: Boolean = false,
 )
 
 /** Cómo se ve la cuota: de más tranquila a agotada. */
@@ -40,6 +42,7 @@ object PlanLogica {
     const val AMARILLO_PORCIENTO = 40
     const val ROJO_PORCIENTO = 32
     const val DIAS_HISTORIAL_FREE = 30
+    const val MAX_PENDIENTES_CUOTA_FREE = 10
     const val MAX_NEGOCIOS_FREE = 1
     const val MAX_METODOS_FREE = 1
     const val MAX_TRABAJADORES_FREE = 1
@@ -50,6 +53,7 @@ object PlanLogica {
     fun aEstado(dto: EstadoPlanDto): EstadoPlan = EstadoPlan(
         plan = if (dto.plan.equals("PRO", ignoreCase = true)) Plan.PRO else Plan.FREE,
         proHasta = dto.proHasta,
+        esProPromocional = dto.esProPromocional,
         limite = dto.limite,
         usadas = dto.usadas,
         maxColaboradores = dto.maxColaboradores,

@@ -143,7 +143,7 @@ class P12VozDuenoTest {
         assertFalse(planProBasico!!.publicarNotificacion)
         assertTrue(planProBasico.vibrar)
         assertEquals(1.5f, planProBasico.velocidad, 0.001f)
-        assertEquals("Pago confirmado en Yape de Juan P., 35.5 soles.", planProBasico.frase)
+        assertEquals("Juan P. te ha yapeado 35.5 soles, tu negocio", planProBasico.frase)
 
         // 2. Plan Free con modo Básico guardado: forzado a Cauteloso ("Pago confirmado.")
         val planFreeForzado = OperationNotifier.prepararPlanVoz(
@@ -225,7 +225,7 @@ class P12VozDuenoTest {
             negocioVozActiva = true,
         )
         assertNotNull(planColabEncendido)
-        assertEquals("Pago confirmado en Yape de Juan P., 35.5 soles.", planColabEncendido!!.frase)
+        assertEquals("Juan P. te ha yapeado 35.5 soles, tu negocio", planColabEncendido!!.frase)
 
         val planDuenoLocal = OperationNotifier.prepararPlanVoz(
             configGuardada = config,
@@ -236,7 +236,7 @@ class P12VozDuenoTest {
         )
         assertNotNull(planDuenoLocal)
         assertFalse(planDuenoLocal!!.publicarNotificacion)
-        assertEquals("Pago confirmado en Yape de Juan P., 35.5 soles.", planDuenoLocal.frase)
+        assertEquals("Juan P. te ha yapeado 35.5 soles, tu negocio", planDuenoLocal.frase)
     }
 
     @Test
@@ -271,7 +271,7 @@ class P12VozDuenoTest {
             accion = AccionAvisoCobro.NOTIFICACION_Y_VOZ_COLABORADOR,
             negocioVozActiva = true,
         )
-        assertEquals("Pago confirmado en Yape de Juan P., 35.5 soles.", planB?.frase)
+        assertEquals("Juan P. te ha yapeado 35.5 soles, tu negocio", planB?.frase)
 
         val planDuenoB = OperationNotifier.prepararPlanVoz(
             configGuardada = config,
@@ -280,6 +280,6 @@ class P12VozDuenoTest {
             accion = AccionAvisoCobro.SOLO_VOZ_DUENO,
             negocioVozActiva = true,
         )
-        assertEquals("Pago confirmado en Yape de Juan P., 35.5 soles.", planDuenoB?.frase)
+        assertEquals("Juan P. te ha yapeado 35.5 soles, tu negocio", planDuenoB?.frase)
     }
 }

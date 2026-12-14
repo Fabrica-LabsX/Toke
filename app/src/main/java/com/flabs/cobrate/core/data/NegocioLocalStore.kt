@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.flabs.cobrate.core.model.Negocio
+import com.flabs.cobrate.core.model.ModoVoz
 import com.flabs.cobrate.core.model.TipoNegocio
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -68,7 +69,9 @@ internal class NegocioLocalStore(private val context: Context) {
         val tipo: TipoNegocio,
         val dueñoCuentaId: String,
         val colorMarca: String? = null,
-        val vozActiva: Boolean = true
+        val vozActiva: Boolean = true,
+        val modoVoz: String = "CAUTELOSO",
+        val velocidadVoz: Float = 1.0f
     )
 }
 
@@ -81,7 +84,9 @@ private fun Negocio.aDto(): NegocioLocalStore.NegocioDto =
         tipo = tipo,
         dueñoCuentaId = dueñoCuentaId,
         colorMarca = colorMarca,
-        vozActiva = vozActiva
+        vozActiva = vozActiva,
+        modoVoz = modoVoz.name,
+        velocidadVoz = velocidadVoz
     )
 
 internal fun NegocioLocalStore.NegocioDto.aModelo(): Negocio =
@@ -91,5 +96,7 @@ internal fun NegocioLocalStore.NegocioDto.aModelo(): Negocio =
         tipo = tipo,
         dueñoCuentaId = dueñoCuentaId,
         colorMarca = colorMarca,
-        vozActiva = vozActiva
+        vozActiva = vozActiva,
+        modoVoz = runCatching { ModoVoz.valueOf(modoVoz) }.getOrDefault(ModoVoz.CAUTELOSO),
+        velocidadVoz = velocidadVoz
     )

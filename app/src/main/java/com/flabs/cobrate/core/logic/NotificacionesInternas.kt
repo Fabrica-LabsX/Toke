@@ -19,33 +19,35 @@ object NotificacionesInternas {
     fun notificacionCobro(
         operacion: Operacion,
         modoCauteloso: Boolean,
-        asignacionHabilitada: Boolean
+        asignacionHabilitada: Boolean,
+        nombreNegocio: String? = null,
     ): ContenidoNotificacion {
-        val billetera = nombreBilletera(operacion.metodoPago)
+        val negocio = nombreNegocio?.takeIf { it.isNotBlank() } ?: "tu negocio"
+        val estaAsignado = asignacionHabilitada && operacion.estado == EstadoOperacion.ASIGNADA
+        val titulo = if (estaAsignado) {
+            "Nuevo pago asignado - $negocio"
+        } else {
+            "Nuevo pago recibido - $negocio"
+        }
+
         if (modoCauteloso) {
-            val titulo = when {
-                asignacionHabilitada && operacion.estado == EstadoOperacion.ASIGNADA -> "Nuevo pago asignado"
-                asignacionHabilitada -> "Nuevo cobro por asignar"
-                else -> "Nuevo pago recibido"
-            }
             return ContenidoNotificacion(
                 titulo = titulo,
                 texto = "Tienes un nuevo pago registrado"
             )
         }
 
-        val tituloOriginal = operacion.notifSnapshotTitulo?.takeIf { it.isNotBlank() }
-        val textoOriginal = operacion.notifSnapshotTexto?.takeIf { it.isNotBlank() }
-        val titulo = if (asignacionHabilitada && operacion.estado == EstadoOperacion.ASIGNADA) {
-            "Nuevo pago asignado"
+        val pagador = operacion.pagador?.takeIf { it.isNotBlank() }
+            ?: PagadorExtractor.resolverPagadorDesdeSnapshot(
+                operacion.notifSnapshotTitulo,
+                operacion.notifSnapshotTexto,
+            )
+        val verbo = if (operacion.metodoPago == TipoMetodoCobro.YAPE) "yapeado" else "pagado"
+        val monto = String.format(Locale.US, "%.2f", operacion.monto)
+        val texto = if (pagador != null) {
+            "$pagador te ha $verbo S/ $monto - $negocio"
         } else {
-            tituloOriginal ?: billetera ?: "Nuevo pago recibido"
-        }
-
-        val texto = textoOriginal ?: run {
-            val montoFmt = String.format(Locale.US, "%.2f", operacion.monto)
-            val quien = operacion.pagador?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
-            "${billetera ?: "Cobro"}$quien: S/ $montoFmt"
+            "Te han $verbo S/ $monto - $negocio"
         }
 
         return ContenidoNotificacion(titulo = titulo, texto = texto)
@@ -56,8 +58,6 @@ object NotificacionesInternas {
         return ContenidoNotificacion(titulo = "Alerta de cobro", texto = mensaje)
     }
 
-    private fun nombreBilletera(metodo: TipoMetodoCobro?): String? =
-        metodo?.name?.lowercase()?.replaceFirstChar { it.uppercase() }
 }
 
 /** Contenido ya construido de una notificación interna de TOKE. */

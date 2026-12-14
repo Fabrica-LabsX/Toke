@@ -17,6 +17,21 @@ fun OwnerHistoryScreen(
 ) {
     val operaciones by businessViewModel.operaciones.collectAsState()
     val negocioId by businessViewModel.negocioActualId.collectAsState()
+    val sesionActual by com.flabs.cobrate.core.data.CuentaStore.sesionActual.collectAsState()
+    val trabajadoresReales by businessViewModel.trabajadoresReales.collectAsState()
+    val equipoVisible by businessViewModel.equipoVisible.collectAsState()
+    val cuentas by com.flabs.cobrate.core.data.CuentaStore.cuentas.collectAsState()
+    val resolverNombreAutor = remember(sesionActual, trabajadoresReales, equipoVisible, cuentas) {
+        { op: com.flabs.cobrate.core.model.Operacion ->
+            com.flabs.cobrate.features.operaciones.ResolverAutorCobro.nombreParaOperacion(
+                operacion = op,
+                sesionActual = sesionActual,
+                trabajadoresReales = trabajadoresReales,
+                equipoVisible = equipoVisible,
+                cuentas = cuentas,
+            )
+        }
+    }
     var operacionAConfirmar by remember { mutableStateOf<com.flabs.cobrate.core.model.Operacion?>(null) }
 
     LaunchedEffect(negocioId) {
@@ -26,6 +41,7 @@ fun OwnerHistoryScreen(
 
     OperacionesScreen(
         operaciones = operaciones,
+        nombreAutorOperacion = resolverNombreAutor,
         onReclamarOperacion = { id ->
             operacionAConfirmar = operaciones.find { it.id == id }
         },

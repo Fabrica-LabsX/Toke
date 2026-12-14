@@ -34,7 +34,9 @@ data class Operacion(
     val notifSnapshotTexto: String? = null,
     val notifSnapshotApp: String? = null,
     // Cursor incremental en servidor para sincronización eficiente.
-    val cambioSecuencia: Long? = null
+    val cambioSecuencia: Long? = null,
+    // Cobro insertado después de la cuota diaria como registro histórico.
+    val historica: Boolean = false,
 )
 
 /** Estados posibles de una operación de cobro. */

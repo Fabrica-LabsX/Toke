@@ -10,6 +10,9 @@ import com.flabs.cobrate.core.data.OperacionRepository
 import com.flabs.cobrate.core.data.OperacionRepositoryContract
 import com.flabs.cobrate.core.data.RealtimeSyncManager
 import com.flabs.cobrate.core.data.RelacionCuentaNegocioStore
+import com.flabs.cobrate.core.logic.AndroidNotifier
+import com.flabs.cobrate.core.logic.OperationNotifier
+import com.flabs.cobrate.core.logic.ResultadoNotificacion
 import com.flabs.cobrate.core.data.ResultadoConfirmarPago
 import com.flabs.cobrate.core.data.ResultadoReclamo
 import com.flabs.cobrate.core.model.Cuenta
@@ -30,6 +33,7 @@ import com.flabs.cobrate.features.operaciones.RangoTiempo
 import com.flabs.cobrate.features.planes.PlanStore
 import com.flabs.cobrate.features.worker.ResumenHoy
 import com.flabs.cobrate.features.worker.WorkerViewModel
+import com.flabs.cobrate.features.worker.operacionesVisiblesParaTrabajador
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
@@ -162,6 +166,48 @@ class P11CobrosColaboradorTest {
         )
         assertEquals(2, resumen.pagosRecibidos)
         assertEquals(65.0, resumen.totalDelDia, 0.001)
+    }
+
+    @Test
+    fun historicosConfirmados_seVenEnRegistroColaboradorEnPosicionOriginalYNoAlertan() {
+        val ahora = System.currentTimeMillis()
+        val historico = opYape(
+            id = "op-historica",
+            estado = EstadoOperacion.CONFIRMADA,
+            fechaHora = ahora - 2 * 24 * 60 * 60 * 1000L,
+        ).copy(historica = true, fechaCreacion = ahora)
+        val reciente = opYape(
+            id = "op-reciente",
+            estado = EstadoOperacion.CONFIRMADA,
+            trabajadorId = trabId,
+            fechaHora = ahora,
+        )
+
+        val visiblesColaborador = operacionesVisiblesParaTrabajador(
+            operaciones = listOf(historico, reciente),
+            identidad = trabId,
+            esRelacionActiva = true,
+            asignacionHabilitada = true,
+        )
+        assertTrue(visiblesColaborador.any { it.id == historico.id })
+
+        val ordenadas = FiltroOperaciones.aplicar(
+            visiblesColaborador,
+            FiltrosOperaciones(rango = RangoTiempo.PERSONALIZADO),
+            ahora,
+        )
+        assertEquals(listOf(reciente.id, historico.id), ordenadas.map { it.id })
+
+        var intentoDeAviso = false
+        val resultadoAviso = OperationNotifier.notificarInterno(
+            operacion = historico,
+            permisoConcedido = { intentoDeAviso = true; true },
+            estadoCanal = { intentoDeAviso = true; AndroidNotifier.EstadoCanalCobros.HABILITADO },
+            publicarNotificacion = { _, _, _ -> intentoDeAviso = true },
+            hablarFn = { _, _ -> intentoDeAviso = true },
+        )
+        assertEquals(ResultadoNotificacion.OPERACION_HISTORICA, resultadoAviso)
+        assertFalse(intentoDeAviso)
     }
 
     @Test

@@ -4,18 +4,31 @@
 package com.flabs.cobrate
 
 import com.flabs.cobrate.core.data.EstadoSincronizacion
+import com.flabs.cobrate.core.data.CuentaStore
 import com.flabs.cobrate.core.data.InMemoryOperationStore
 import com.flabs.cobrate.core.data.OperacionRepository
+import com.flabs.cobrate.core.data.OperacionRepositoryContract
 import com.flabs.cobrate.core.data.OperacionYaRegistradaException
 import com.flabs.cobrate.core.data.ProveedorSesionOperacion
+import com.flabs.cobrate.core.data.ResultadoConfirmarPago
+import com.flabs.cobrate.core.data.ResultadoReclamo
+import com.flabs.cobrate.core.data.NegocioStore
+import com.flabs.cobrate.core.logic.AndroidNotifier
+import com.flabs.cobrate.core.logic.AssignmentEngine
+import com.flabs.cobrate.core.logic.OperationNotifier
+import com.flabs.cobrate.core.logic.ResultadoNotificacion
 import com.flabs.cobrate.core.logic.YapeNotificationParser
 import com.flabs.cobrate.core.model.CambioDeEstado
+import com.flabs.cobrate.core.model.Cuenta
 import com.flabs.cobrate.core.model.EstadoOperacion
+import com.flabs.cobrate.core.model.EstadoRelacion
 import com.flabs.cobrate.core.model.EstadoServicios
 import com.flabs.cobrate.core.model.MetodoDeCobro
 import com.flabs.cobrate.core.model.Negocio
 import com.flabs.cobrate.core.model.Operacion
 import com.flabs.cobrate.core.model.OrigenOperacion
+import com.flabs.cobrate.core.model.RelacionCuentaNegocio
+import com.flabs.cobrate.core.model.RolCuentaNegocio
 import com.flabs.cobrate.core.model.TipoMetodoCobro
 import com.flabs.cobrate.core.model.TipoNegocio
 import com.flabs.cobrate.services.BufferNotificacionesPendientes
@@ -24,6 +37,9 @@ import com.flabs.cobrate.services.NotificacionPendienteContexto
 import com.flabs.cobrate.services.ResolucionNegocioCobro
 import com.flabs.cobrate.services.ResultadoResolucionNegocio
 import com.flabs.cobrate.services.ResultadoSolicitudRebind
+import com.flabs.cobrate.features.planes.EstadoPlan
+import com.flabs.cobrate.features.planes.Plan
+import com.flabs.cobrate.features.planes.PlanStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +56,17 @@ class ListenerYResolucionNegocioTest {
 
     private val uidDueno = "uid-dueno-1"
     private val uidOtroDueno = "uid-otro-2"
+
+    private class RepoColaCuota(
+        private val crearFn: suspend (Operacion) -> Result<Operacion>,
+    ) : OperacionRepositoryContract {
+        override suspend fun crear(operacion: Operacion) = crearFn(operacion)
+        override suspend fun obtenerPorId(id: String): Result<Operacion?> = Result.success(null)
+        override suspend fun obtenerDelNegocio(negocioId: String): Result<List<Operacion>> = Result.success(emptyList())
+        override suspend fun obtenerDeVariosNegocios(negocioIds: List<String>): Result<List<Operacion>> = Result.success(emptyList())
+        override suspend fun reclamar(operacionId: String): Result<ResultadoReclamo> = Result.failure(UnsupportedOperationException())
+        override suspend fun confirmarPago(operacionId: String): Result<ResultadoConfirmarPago> = Result.failure(UnsupportedOperationException())
+    }
 
     private fun negocio(id: String, duenoId: String) = Negocio(
         id = id,
@@ -392,6 +419,165 @@ class ListenerYResolucionNegocioTest {
         assertTrue(InMemoryOperationStore.sinRegistrarPorCuota.value.any { it.id == "op-cuota-1" })
     }
 
+    @Test
+    fun cuotaFree_12RechazadosRetiene10YAlRecuperarseInsertaHistoricosSinAvisos() = runBlocking {
+        CuentaStore.cerrarSesion()
+        InMemoryOperationStore.limpiar()
+        PlanStore.limpiar()
+        CuentaStore.iniciarSesion(Cuenta(id = uidDueno, username = "dueno"))
+        NegocioStore.sincronizar(listOf(negocio("A", uidDueno)))
+        InMemoryOperationStore.cargarDeDisco(uidDueno)
+
+        val repoCuotaAgotada = RepoColaCuota { Result.failure(IllegalStateException("CUOTA_AGOTADA")) }
+        val fechaBase = System.currentTimeMillis() - 1000L
+        repeat(12) { index ->
+            InMemoryOperationStore.agregar(
+                operacionPrueba("op-cola-$index", "A", "evt-cola-$index").copy(fechaHora = fechaBase + index),
+                repositoryOverride = repoCuotaAgotada,
+            )
+        }
+
+        val pendientes = InMemoryOperationStore.sinRegistrarPorCuota.value
+        assertEquals(10, pendientes.size)
+        assertEquals((0..9).map { "op-cola-$it" }, pendientes.map { it.id })
+        val hoyLima = java.time.LocalDate.now(java.time.ZoneId.of("America/Lima")).toString()
+        var ultimoAviso: String? = null
+        var cantidadAvisos = 0
+        repeat(2) {
+            if (InMemoryOperationStore.debeNotificarLimitePendientesCuota(ultimoAviso, hoyLima)) {
+                cantidadAvisos++
+                ultimoAviso = hoyLima
+            }
+        }
+        assertEquals(1, cantidadAvisos)
+
+        val insertadas = mutableListOf<Operacion>()
+        val repoDisponible = RepoColaCuota { operacion ->
+            insertadas += operacion
+            Result.success(operacion)
+        }
+        InMemoryOperationStore.procesarPendientesPorCuota(
+            "A",
+            EstadoPlan(Plan.FREE, null, limite = 20, usadas = 10, maxColaboradores = null),
+            repoDisponible,
+        )
+
+        assertEquals(10, insertadas.size)
+        assertEquals(pendientes.sortedBy { it.fechaHora }.map { it.id }, insertadas.map { it.id })
+        assertTrue(insertadas.all { it.historica && it.estado == EstadoOperacion.CONFIRMADA })
+        insertadas.zip(pendientes.sortedBy { it.fechaHora }).forEach { (insertada, pendiente) ->
+            assertEquals(pendiente.fechaHora, insertada.fechaHora)
+            assertTrue((insertada.fechaCreacion ?: 0L) > pendiente.fechaHora)
+            assertEquals(null, insertada.trabajadorAsignadoId)
+        }
+        assertTrue(InMemoryOperationStore.sinRegistrarPorCuota.value.isEmpty())
+
+        val trabajadorActivo = RelacionCuentaNegocio(
+            cuentaId = "trabajador",
+            negocioId = "A",
+            rol = RolCuentaNegocio.TRABAJADOR,
+            estado = EstadoRelacion.ACTIVA,
+            fechaVinculacion = 1L,
+        )
+        assertEquals(insertadas.first(), AssignmentEngine.asignarSiCorresponde(insertadas.first(), listOf(trabajadorActivo)))
+
+        var disparoAviso = false
+        val resultadoAviso = OperationNotifier.notificarInterno(
+            operacion = insertadas.first(),
+            permisoConcedido = { disparoAviso = true; true },
+            estadoCanal = { disparoAviso = true; AndroidNotifier.EstadoCanalCobros.HABILITADO },
+            publicarNotificacion = { _, _, _ -> disparoAviso = true },
+            hablarFn = { _, _ -> disparoAviso = true },
+        )
+        assertEquals(ResultadoNotificacion.OPERACION_HISTORICA, resultadoAviso)
+        assertFalse(disparoAviso)
+
+        CuentaStore.cerrarSesion()
+        NegocioStore.limpiar()
+        InMemoryOperationStore.limpiar()
+    }
+
+    @Test
+    fun cuotaHistorica_rechazoPorCuotaConservaElPendiente() = runBlocking {
+        CuentaStore.cerrarSesion()
+        InMemoryOperationStore.limpiar()
+        PlanStore.limpiar()
+        CuentaStore.iniciarSesion(Cuenta(id = uidDueno, username = "dueno"))
+        NegocioStore.sincronizar(listOf(negocio("A", uidDueno)))
+        InMemoryOperationStore.cargarDeDisco(uidDueno)
+
+        val original = operacionPrueba("op-cuota-retry", "A", "evt-cuota-retry")
+        val repoCuotaAgotada = RepoColaCuota { Result.failure(IllegalStateException("CUOTA_AGOTADA")) }
+        InMemoryOperationStore.agregar(original, repositoryOverride = repoCuotaAgotada)
+
+        InMemoryOperationStore.procesarPendientesPorCuota(
+            "A",
+            EstadoPlan(Plan.FREE, null, limite = 20, usadas = 19, maxColaboradores = null),
+            repoCuotaAgotada,
+        )
+
+        assertEquals(listOf(original.id), InMemoryOperationStore.sinRegistrarPorCuota.value.map { it.id })
+        CuentaStore.cerrarSesion()
+        NegocioStore.limpiar()
+        InMemoryOperationStore.limpiar()
+    }
+
+    @Test
+    fun cuotaFree_alSubirAProRegistraPendientesSinAlertas() = runBlocking {
+        CuentaStore.cerrarSesion()
+        InMemoryOperationStore.limpiar()
+        PlanStore.limpiar()
+        CuentaStore.iniciarSesion(Cuenta(id = uidDueno, username = "dueno"))
+        NegocioStore.sincronizar(listOf(negocio("A", uidDueno)))
+        InMemoryOperationStore.cargarDeDisco(uidDueno)
+
+        val fechaBase = System.currentTimeMillis() - 1_000L
+        val repoCuotaAgotada = RepoColaCuota {
+            Result.failure(IllegalStateException("CUOTA_AGOTADA"))
+        }
+        repeat(3) { index ->
+            InMemoryOperationStore.agregar(
+                operacionPrueba("op-pro-$index", "A", "evt-pro-$index").copy(fechaHora = fechaBase + index),
+                repositoryOverride = repoCuotaAgotada,
+            )
+        }
+        val pendientes = InMemoryOperationStore.sinRegistrarPorCuota.value
+        assertEquals(3, pendientes.size)
+
+        val insertadas = mutableListOf<Operacion>()
+        val repoPro = RepoColaCuota { operacion ->
+            insertadas += operacion
+            Result.success(operacion)
+        }
+        InMemoryOperationStore.procesarPendientesPorCuota(
+            "A",
+            EstadoPlan(Plan.PRO, null, limite = null, usadas = 0, maxColaboradores = null),
+            repoPro,
+        )
+
+        assertEquals(pendientes.map { it.id }, insertadas.map { it.id })
+        assertTrue(insertadas.all { it.historica && it.estado == EstadoOperacion.CONFIRMADA })
+        assertTrue(insertadas.zip(pendientes).all { (registrada, original) ->
+            registrada.fechaHora == original.fechaHora && registrada.fechaCreacion != original.fechaCreacion
+        })
+        assertTrue(InMemoryOperationStore.sinRegistrarPorCuota.value.isEmpty())
+
+        var disparoAviso = false
+        val resultadoAviso = OperationNotifier.notificarInterno(
+            operacion = insertadas.first(),
+            permisoConcedido = { disparoAviso = true; true },
+            estadoCanal = { disparoAviso = true; AndroidNotifier.EstadoCanalCobros.HABILITADO },
+            publicarNotificacion = { _, _, _ -> disparoAviso = true },
+            hablarFn = { _, _ -> disparoAviso = true },
+        )
+        assertEquals(ResultadoNotificacion.OPERACION_HISTORICA, resultadoAviso)
+        assertFalse(disparoAviso)
+
+        CuentaStore.cerrarSesion()
+        NegocioStore.limpiar()
+        InMemoryOperationStore.limpiar()
+    }
+
     // ---- C1, C2, C3 ----
 
     @Test
@@ -471,22 +657,24 @@ class ListenerYResolucionNegocioTest {
     }
 
     @Test
-    fun c1_cargarDeDisco_descartaRechazadosDeDiasAnteriores() = runBlocking {
+    fun c1_cargarDeDisco_conservaPendientesDeDiasAnterioresHastaCuatroDias() = runBlocking {
         InMemoryOperationStore.limpiar()
         val ahoraMs = System.currentTimeMillis()
         val opHoy = operacionPrueba("op-hoy", "A", "evt-hoy").copy(fechaHora = ahoraMs, fechaCreacion = ahoraMs)
         val opAyer = operacionPrueba("op-ayer", "A", "evt-ayer").copy(fechaHora = ahoraMs - 48 * 3600 * 1000L, fechaCreacion = ahoraMs - 48 * 3600 * 1000L)
+        val opVencida = operacionPrueba("op-vencida", "A", "evt-vencida").copy(fechaHora = ahoraMs - 5 * 24 * 3600 * 1000L)
 
         InMemoryOperationStore.leerPendientesOverride = { _ ->
-            Pair(emptyList(), listOf(opHoy, opAyer))
+            Pair(emptyList(), listOf(opHoy, opAyer, opVencida))
         }
 
         try {
             InMemoryOperationStore.cargarDeDisco(uidDueno)
 
             assertTrue(InMemoryOperationStore.sinRegistrarPorCuota.value.any { it.id == "op-hoy" })
-            assertFalse(InMemoryOperationStore.sinRegistrarPorCuota.value.any { it.id == "op-ayer" })
-            assertTrue(InMemoryOperationStore.operaciones.value.none { it.id == "op-hoy" || it.id == "op-ayer" })
+            assertTrue(InMemoryOperationStore.sinRegistrarPorCuota.value.any { it.id == "op-ayer" })
+            assertFalse(InMemoryOperationStore.sinRegistrarPorCuota.value.any { it.id == "op-vencida" })
+            assertTrue(InMemoryOperationStore.operaciones.value.none { it.id == "op-hoy" || it.id == "op-ayer" || it.id == "op-vencida" })
         } finally {
             InMemoryOperationStore.leerPendientesOverride = null
         }

@@ -163,15 +163,20 @@ object NegocioStore {
     }
 
     /** Activa o desactiva "Avisar en voz alta" del negocio y lo persiste localmente si el servidor lo acepta. */
-    suspend fun actualizarVozActiva(negocioId: String, vozActiva: Boolean): Result<Unit> {
-        val resultado = repository.actualizarVozNegocio(negocioId, vozActiva)
+    suspend fun actualizarConfiguracionVoz(negocioId: String, vozActiva: Boolean, modo: com.flabs.cobrate.core.model.ModoVoz, velocidad: Float): Result<Unit> {
+        val resultado = repository.actualizarVozNegocio(negocioId, vozActiva, modo, velocidad)
         if (resultado.isSuccess) {
             _negocios.value = _negocios.value.map {
-                if (it.id == negocioId) it.copy(vozActiva = vozActiva) else it
+                if (it.id == negocioId) it.copy(vozActiva = vozActiva, modoVoz = modo, velocidadVoz = velocidad) else it
             }
             persistir()
         }
         return resultado
+    }
+
+    suspend fun actualizarVozActiva(negocioId: String, vozActiva: Boolean): Result<Unit> {
+        val negocio = buscarPorId(negocioId) ?: return Result.failure(IllegalArgumentException("Negocio no encontrado"))
+        return actualizarConfiguracionVoz(negocioId, vozActiva, negocio.modoVoz, negocio.velocidadVoz)
     }
 
     /** Actualiza en memoria y disco un negocio recibido por Realtime o recarga puntual. */
